@@ -1,0 +1,79 @@
+[build-system]
+requires = ["hatchling>=1.25.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "rice-mcp"
+version = "0.1.0"
+description = "RICE Open Agriculture Stack: Agricultural Intelligence MCP Server, AgriDataKit Python SDK, AgriBench Evaluation Suite, and Interactive Farm Intelligence Studio."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+authors = [
+    { name = "RICE Open Agriculture Contributors" }
+]
+keywords = [
+    "mcp",
+    "model-context-protocol",
+    "agriculture",
+    "agritech",
+    "agronomy",
+    "india",
+    "andhra-pradesh",
+    "weather",
+    "soil",
+    "mandi",
+    "benchmark",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering",
+]
+dependencies = [
+    "mcp>=1.9.0,<2.0.0",
+    "httpx>=0.27.0,<1.0.0",
+    "pydantic>=2.7.0,<3.0.0",
+    "pydantic-settings>=2.3.0,<3.0.0",
+    "fastapi>=0.115.0,<1.0.0",
+    "uvicorn[standard]>=0.30.0,<1.0.0",
+    "typer>=0.12.0,<1.0.0",
+    "rich>=13.7.0,<15.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.2.0",
+    "pytest-asyncio>=0.24.0",
+    "respx>=0.21.1",
+    "ruff>=0.6.0",
+]
+
+[project.scripts]
+rice-mcp = "rice_mcp.server:main"
+rice-cli = "rice_mcp.cli:app"
+rice-web = "rice_mcp.web:main"
+rice-bench = "agribench.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/agridatakit", "src/rice_mcp", "src/agribench"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+markers = [
+    "live: tests that call live external APIs (Open-Meteo, NASA POWER, SoilGrids)",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "B", "UP"]
+ignore = ["E501", "B008"]

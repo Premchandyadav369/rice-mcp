@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "rice-agriculture": {
+      "command": "uv",
+      "args": [
+        "--directory",
+        "/ABSOLUTE/PATH/TO/rice-mcp",
+        "run",
+        "rice-mcp",
+        "--transport",
+        "stdio"
+      ],
+      "env": {
+        "DATA_GOV_IN_API_KEY": ""
+      }
+    }
+  }
+}

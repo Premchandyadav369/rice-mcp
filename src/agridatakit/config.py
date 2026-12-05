@@ -1,0 +1,57 @@
+"""Configuration for the RICE Open Agriculture Stack."""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class RiceSettings(BaseSettings):
+    """Runtime settings loaded from environment variables or .env."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    data_gov_in_api_key: str | None = Field(
+        default=None,
+        alias="DATA_GOV_IN_API_KEY",
+        description="Optional API key from https://data.gov.in for live AGMARKNET mandi prices.",
+    )
+    imd_api_key: str | None = Field(
+        default=None,
+        alias="IMD_API_KEY",
+        description="Optional IMD API key/token for authorized endpoints.",
+    )
+    imd_api_base_url: str = Field(
+        default="https://city.imd.gov.in/api",
+        alias="IMD_API_BASE_URL",
+    )
+
+    http_timeout_seconds: float = Field(default=15.0, alias="RICE_HTTP_TIMEOUT_SECONDS")
+    cache_ttl_seconds: int = Field(default=900, alias="RICE_CACHE_TTL_SECONDS")
+    cache_db_path: str | None = Field(default=None, alias="RICE_CACHE_DB_PATH")
+    default_state: str = Field(default="Andhra Pradesh", alias="RICE_DEFAULT_STATE")
+    default_country: str = Field(default="India", alias="RICE_DEFAULT_COUNTRY")
+
+    web_host: str = Field(default="0.0.0.0", alias="RICE_WEB_HOST")
+    web_port: int = Field(default=8080, alias="RICE_WEB_PORT")
+    mcp_host: str = Field(default="0.0.0.0", alias="RICE_MCP_HOST")
+    mcp_port: int = Field(default=8000, alias="RICE_MCP_PORT")
+
+    @property
+    def resolved_cache_path(self) -> Path | None:
+        if self.cache_db_path:
+            return Path(self.cache_db_path)
+        return None
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> RiceSettings:
+    """Return cached runtime settings."""
+    return RiceSettings()
