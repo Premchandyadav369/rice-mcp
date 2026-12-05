@@ -1,7 +1,8 @@
 """RICE MCP Server — Official Python MCP SDK (FastMCP) server for agricultural intelligence.
 
-Exposes 14 evidence-backed agricultural tools, 4 MCP resources, and 3 workflow prompts.
-Supports both `stdio` (Claude Desktop, Cursor, MCP Inspector) and `streamable-http`.
+Core agricultural tools, 4 MCP resources and 3 workflow prompts are defined here. More tools are
+loaded from `rice_mcp/mcp_tools/*.py` and from `rice_mcp.plugins` entry points (docs/EXTENDING.md).
+Supports `stdio` (Claude Desktop, Cursor, MCP Inspector), `streamable-http` and `sse`.
 """
 
 from __future__ import annotations
@@ -27,38 +28,21 @@ from agridatakit.intelligence.economics import (
     compare_commodities,
     compare_markets_net_profit,
 )
-from agridatakit.intelligence.farm_twin import (
-    get_farm_twin_status,
-    log_farm_activity,
-    register_farm_twin,
-)
 from agridatakit.intelligence.fertilizer import calculate_fertilizer
 from agridatakit.intelligence.irrigation import get_irrigation_advice
 from agridatakit.intelligence.schemes import find_schemes
 from agridatakit.intelligence.soil import analyze_soil
-from agridatakit.schemas import Confidence, Provenance, ToolEnvelope
+from rice_mcp.envelopes import error_envelope
+from rice_mcp.plugins import McpContext, register_mcp_plugins, set_mcp_context
 
 
-def _error_envelope(tool_name: str, exc: Exception) -> dict[str, Any]:
-    env: ToolEnvelope[dict[str, str]] = ToolEnvelope(
-        tool=tool_name,
-        status="error",
-        data={"error_type": type(exc).__name__, "message": str(exc)},
-        provenance=Provenance(
-            source="RICE MCP Input Validator / Runtime Guard",
-            data_mode="computed_from_user_input",
-            geographic_coverage="N/A",
-            freshness="N/A",
-        ),
-        confidence=Confidence(level="low", score=0.0, rationale="Tool call did not succeed."),
-        limitations=["Check input parameters or network connectivity and retry."],
-        warnings=[str(exc)],
-    )
-    return env.model_dump(mode="json")
+def create_mcp_server(host: str = "0.0.0.0", port: int = 8000, transport: str = "stdio") -> FastMCP:
+    """Create and configure the RICE FastMCP server instance.
 
-
-def create_mcp_server(host: str = "0.0.0.0", port: int = 8000) -> FastMCP:
-    """Create and configure the RICE FastMCP server instance."""
+    `transport` decides whether farmer-record tools are registered: always over stdio (a local
+    operator), over HTTP transports only when `RICE_MCP_HTTP_FARM_TOOLS=1` (see docs/SECURITY.md).
+    """
+    settings = get_settings()
     mcp = FastMCP(
         name="RICE MCP — Agricultural Intelligence",
         instructions=(
@@ -71,6 +55,13 @@ def create_mcp_server(host: str = "0.0.0.0", port: int = 8000) -> FastMCP:
         ),
         host=host,
         port=port,
+    )
+    set_mcp_context(
+        mcp,
+        McpContext(
+            transport=transport,
+            farmer_data_tools_enabled=transport == "stdio" or settings.mcp_http_farm_tools,
+        ),
     )
 
     # ------------------------------------------------------------------
@@ -93,7 +84,7 @@ def create_mcp_server(host: str = "0.0.0.0", port: int = 8000) -> FastMCP:
             res = await fetch_weather(location, latitude, longitude, forecast_days)
             return res.model_dump(mode="json")
         except Exception as exc:
-            return _error_envelope("get_weather", exc)
+            return error_envelope("get_weather", exc)
 
     @mcp.tool()
     async def get_rainfall(
@@ -108,7 +99,7 @@ def create_mcp_server(host: str = "0.0.0.0", port: int = 8000) -> FastMCP:
             res = await fetch_rainfall(location, latitude, longitude, history_days, forecast_days)
             return res.model_dump(mode="json")
         except Exception as exc:
-            return _error_envelope("get_rainfall", exc)
+            return error_envelope("get_rainfall", exc)
 
     @mcp.tool()
     async def get_soil_profile(
@@ -121,9 +112,9 @@ def create_mcp_server(host: str = "0.0.0.0", port: int = 8000) -> FastMCP:
             res = await fetch_soil_profile(location, latitude, longitude)
             return res.model_dump(mode="json")
         except Exception as exc:
-            return _error_envelope("get_soil_profile", exc)
+            return error_envelope("get_soil_profile", exc)
 
-    @mcp.tool()
+    @mcp.tool(name="analyze_soil")
     async def analyze_soil_tool(
         ph: float | None = None,
         organic_carbon_pct: float | None = None,
@@ -155,13 +146,10 @@ def create_mcp_server(host: str = "0.0.0.0", port: int = 8000) -> FastMCP:
             )
             return res.model_dump(mode="json")
         except Exception as exc:
-            return _error_envelope("analyze_soil", exc)
+            return error_envelope("analyze_soil", exc)
 
-    # Register alias tool name matching the exact spec table (`analyze_soil`)
-    mcp._tool_manager._tools["analyze_soil"] = mcp._tool_manager._tools.pop("analyze_soil_tool")
-    mcp._tool_manager._tools["analyze_soil"].name = "analyze_soil"
 
-    @mcp.tool()
+    @mcp.tool(name="search_crops")
     def search_crops_tool(
         query: str | None = None,
         season: str | None = None,
@@ -173,12 +161,10 @@ def create_mcp_server(host: str = "0.0.0.0", port: int = 8000) -> FastMCP:
             res = search_crops(query=query, season=season, state=state, category=category)
             return res.model_dump(mode="json")
         except Exception as exc:
-            return _error_envelope("search_crops", exc)
+            return error_envelope("search_crops", exc)
 
-    mcp._tool_manager._tools["search_crops"] = mcp._tool_manager._tools.pop("search_crops_tool")
-    mcp._tool_manager._tools["search_crops"].name = "search_crops"
 
-    @mcp.tool()
+    @mcp.tool(name="recommend_crop")
     async def recommend_crop_tool(
         season: str = "kharif",
         location: str | None = None,
@@ -207,12 +193,10 @@ def create_mcp_server(host: str = "0.0.0.0", port: int = 8000) -> FastMCP:
             )
             return res.model_dump(mode="json")
         except Exception as exc:
-            return _error_envelope("recommend_crop", exc)
+            return error_envelope("recommend_crop", exc)
 
-    mcp._tool_manager._tools["recommend_crop"] = mcp._tool_manager._tools.pop("recommend_crop_tool")
-    mcp._tool_manager._tools["recommend_crop"].name = "recommend_crop"
 
-    @mcp.tool()
+    @mcp.tool(name="calculate_fertilizer")
     def calculate_fertilizer_tool(
         crop: str,
         area_acres: float = 1.0,
@@ -233,14 +217,10 @@ def create_mcp_server(host: str = "0.0.0.0", port: int = 8000) -> FastMCP:
             )
             return res.model_dump(mode="json")
         except Exception as exc:
-            return _error_envelope("calculate_fertilizer", exc)
+            return error_envelope("calculate_fertilizer", exc)
 
-    mcp._tool_manager._tools["calculate_fertilizer"] = mcp._tool_manager._tools.pop(
-        "calculate_fertilizer_tool"
-    )
-    mcp._tool_manager._tools["calculate_fertilizer"].name = "calculate_fertilizer"
 
-    @mcp.tool()
+    @mcp.tool(name="get_irrigation_advice")
     async def get_irrigation_advice_tool(
         crop: str,
         location: str | None = None,
@@ -263,12 +243,8 @@ def create_mcp_server(host: str = "0.0.0.0", port: int = 8000) -> FastMCP:
             )
             return res.model_dump(mode="json")
         except Exception as exc:
-            return _error_envelope("get_irrigation_advice", exc)
+            return error_envelope("get_irrigation_advice", exc)
 
-    mcp._tool_manager._tools["get_irrigation_advice"] = mcp._tool_manager._tools.pop(
-        "get_irrigation_advice_tool"
-    )
-    mcp._tool_manager._tools["get_irrigation_advice"].name = "get_irrigation_advice"
 
     @mcp.tool()
     async def get_mandi_prices(
@@ -282,9 +258,9 @@ def create_mcp_server(host: str = "0.0.0.0", port: int = 8000) -> FastMCP:
             res = await fetch_mandi_prices(commodity=commodity, state=state, district=district, limit=limit)
             return res.model_dump(mode="json")
         except Exception as exc:
-            return _error_envelope("get_mandi_prices", exc)
+            return error_envelope("get_mandi_prices", exc)
 
-    @mcp.tool()
+    @mcp.tool(name="compare_commodities")
     async def compare_commodities_tool(
         commodities: list[str],
         state: str | None = None,
@@ -294,14 +270,10 @@ def create_mcp_server(host: str = "0.0.0.0", port: int = 8000) -> FastMCP:
             res = await compare_commodities(commodities=commodities, state=state)
             return res.model_dump(mode="json")
         except Exception as exc:
-            return _error_envelope("compare_commodities", exc)
+            return error_envelope("compare_commodities", exc)
 
-    mcp._tool_manager._tools["compare_commodities"] = mcp._tool_manager._tools.pop(
-        "compare_commodities_tool"
-    )
-    mcp._tool_manager._tools["compare_commodities"].name = "compare_commodities"
 
-    @mcp.tool()
+    @mcp.tool(name="compare_markets_net_profit")
     async def compare_markets_net_profit_tool(
         commodity: str,
         origin_location: str | None = None,
@@ -329,14 +301,10 @@ def create_mcp_server(host: str = "0.0.0.0", port: int = 8000) -> FastMCP:
             )
             return res.model_dump(mode="json")
         except Exception as exc:
-            return _error_envelope("compare_markets_net_profit", exc)
+            return error_envelope("compare_markets_net_profit", exc)
 
-    mcp._tool_manager._tools["compare_markets_net_profit"] = mcp._tool_manager._tools.pop(
-        "compare_markets_net_profit_tool"
-    )
-    mcp._tool_manager._tools["compare_markets_net_profit"].name = "compare_markets_net_profit"
 
-    @mcp.tool()
+    @mcp.tool(name="calculate_farm_profit")
     def calculate_farm_profit_tool(
         crop: str,
         area_acres: float = 1.0,
@@ -355,14 +323,10 @@ def create_mcp_server(host: str = "0.0.0.0", port: int = 8000) -> FastMCP:
             )
             return res.model_dump(mode="json")
         except Exception as exc:
-            return _error_envelope("calculate_farm_profit", exc)
+            return error_envelope("calculate_farm_profit", exc)
 
-    mcp._tool_manager._tools["calculate_farm_profit"] = mcp._tool_manager._tools.pop(
-        "calculate_farm_profit_tool"
-    )
-    mcp._tool_manager._tools["calculate_farm_profit"].name = "calculate_farm_profit"
 
-    @mcp.tool()
+    @mcp.tool(name="find_schemes")
     def find_schemes_tool(
         state: str = "Andhra Pradesh",
         category: str | None = None,
@@ -379,12 +343,10 @@ def create_mcp_server(host: str = "0.0.0.0", port: int = 8000) -> FastMCP:
             )
             return res.model_dump(mode="json")
         except Exception as exc:
-            return _error_envelope("find_schemes", exc)
+            return error_envelope("find_schemes", exc)
 
-    mcp._tool_manager._tools["find_schemes"] = mcp._tool_manager._tools.pop("find_schemes_tool")
-    mcp._tool_manager._tools["find_schemes"].name = "find_schemes"
 
-    @mcp.tool()
+    @mcp.tool(name="get_agri_advisory")
     async def get_agri_advisory_tool(
         crop: str,
         location: str | None = None,
@@ -415,12 +377,8 @@ def create_mcp_server(host: str = "0.0.0.0", port: int = 8000) -> FastMCP:
             )
             return res.model_dump(mode="json")
         except Exception as exc:
-            return _error_envelope("get_agri_advisory", exc)
+            return error_envelope("get_agri_advisory", exc)
 
-    mcp._tool_manager._tools["get_agri_advisory"] = mcp._tool_manager._tools.pop(
-        "get_agri_advisory_tool"
-    )
-    mcp._tool_manager._tools["get_agri_advisory"].name = "get_agri_advisory"
 
     @mcp.tool()
     async def get_spray_and_air_quality(
@@ -433,9 +391,9 @@ def create_mcp_server(host: str = "0.0.0.0", port: int = 8000) -> FastMCP:
             res = await fetch_spray_and_air_quality(location=location, latitude=latitude, longitude=longitude)
             return res.model_dump(mode="json")
         except Exception as exc:
-            return _error_envelope("get_spray_and_air_quality", exc)
+            return error_envelope("get_spray_and_air_quality", exc)
 
-    @mcp.tool()
+    @mcp.tool(name="diagnose_crop_symptoms")
     async def diagnose_crop_symptoms_tool(
         crop: str,
         symptoms: str,
@@ -458,14 +416,10 @@ def create_mcp_server(host: str = "0.0.0.0", port: int = 8000) -> FastMCP:
             )
             return res.model_dump(mode="json")
         except Exception as exc:
-            return _error_envelope("diagnose_crop_symptoms", exc)
+            return error_envelope("diagnose_crop_symptoms", exc)
 
-    mcp._tool_manager._tools["diagnose_crop_symptoms"] = mcp._tool_manager._tools.pop(
-        "diagnose_crop_symptoms_tool"
-    )
-    mcp._tool_manager._tools["diagnose_crop_symptoms"].name = "diagnose_crop_symptoms"
 
-    @mcp.tool()
+    @mcp.tool(name="ask_rice_agent")
     async def ask_rice_agent_tool(
         question: str,
         language: str = "auto",
@@ -475,82 +429,7 @@ def create_mcp_server(host: str = "0.0.0.0", port: int = 8000) -> FastMCP:
             res = await ask_rice_agent(question=question, language=language)
             return res.model_dump(mode="json")
         except Exception as exc:
-            return _error_envelope("ask_rice_agent", exc)
-
-    mcp._tool_manager._tools["ask_rice_agent"] = mcp._tool_manager._tools.pop("ask_rice_agent_tool")
-    mcp._tool_manager._tools["ask_rice_agent"].name = "ask_rice_agent"
-
-    @mcp.tool()
-    async def register_farm(
-        farmer_name: str,
-        village: str,
-        area_acres: float,
-        crop: str,
-        state: str = "Andhra Pradesh",
-        variety: str | None = None,
-        sowing_date: str | None = None,
-        irrigation_method: str = "drip",
-        soil_ph: float | None = None,
-        soil_n_kg_ha: float | None = None,
-        soil_p_kg_ha: float | None = None,
-        soil_k_kg_ha: float | None = None,
-        preferred_language: str = "te",
-    ) -> dict[str, Any]:
-        """Register or update a persistent smallholder Farm Digital Twin stored in SQLite WAL."""
-        try:
-            res = await register_farm_twin(
-                farmer_name=farmer_name,
-                village=village,
-                area_acres=area_acres,
-                crop=crop,
-                state=state,
-                variety=variety,
-                sowing_date=sowing_date,
-                irrigation_method=irrigation_method,
-                soil_ph=soil_ph,
-                soil_n_kg_ha=soil_n_kg_ha,
-                soil_p_kg_ha=soil_p_kg_ha,
-                soil_k_kg_ha=soil_k_kg_ha,
-                preferred_language=preferred_language,
-            )
-            return res.model_dump(mode="json")
-        except Exception as exc:
-            return _error_envelope("register_farm", exc)
-
-    @mcp.tool()
-    def log_farm_event(
-        farm_id: str,
-        event_type: str,
-        quantity: float | None = None,
-        unit: str | None = None,
-        notes: str = "",
-    ) -> dict[str, Any]:
-        """Log a real-world farm activity (irrigation, fertilizer, spray, harvest, scouting) for closed-loop advisory."""
-        try:
-            res = log_farm_activity(
-                farm_id=farm_id,
-                event_type=event_type,  # type: ignore[arg-type]
-                quantity=quantity,
-                unit=unit,
-                notes=notes,
-            )
-            return res.model_dump(mode="json")
-        except Exception as exc:
-            return _error_envelope("log_farm_event", exc)
-
-    @mcp.tool()
-    async def get_farm_twin_status_tool(farm_id: str) -> dict[str, Any]:
-        """Get a closed-loop Farm Digital Twin brief (automatically subtracts farmer-logged irrigations in last 48h)."""
-        try:
-            res = await get_farm_twin_status(farm_id=farm_id)
-            return res.model_dump(mode="json")
-        except Exception as exc:
-            return _error_envelope("get_farm_twin_status", exc)
-
-    mcp._tool_manager._tools["get_farm_twin_status"] = mcp._tool_manager._tools.pop(
-        "get_farm_twin_status_tool"
-    )
-    mcp._tool_manager._tools["get_farm_twin_status"].name = "get_farm_twin_status"
+            return error_envelope("ask_rice_agent", exc)
 
     # ------------------------------------------------------------------
     # 4 MCP RESOURCES
@@ -629,6 +508,8 @@ def create_mcp_server(host: str = "0.0.0.0", port: int = 8000) -> FastMCP:
             "3. Highlight any weather alerts (heat, heavy rain, wind, fungal humidity) and give practical next-48h actions."
         )
 
+    # Drop-in tool modules (rice_mcp/mcp_tools/*.py) and entry-point plugins. Fails loudly.
+    register_mcp_plugins(mcp)
     return mcp
 
 
@@ -646,7 +527,7 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=settings.mcp_port, help="Port for HTTP/SSE transport.")
     args = parser.parse_args()
 
-    server = create_mcp_server(host=args.host, port=args.port)
+    server = create_mcp_server(host=args.host, port=args.port, transport=args.transport)
     server.run(transport=args.transport)
 
 

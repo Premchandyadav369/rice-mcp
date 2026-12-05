@@ -63,6 +63,21 @@ class RiceSettings(BaseSettings):
     )
     twilio_auth_token: str | None = Field(default=None, alias="TWILIO_AUTH_TOKEN")
 
+    # Plugins and MCP exposure
+    load_entry_point_plugins: bool = Field(
+        default=True,
+        alias="RICE_LOAD_ENTRY_POINT_PLUGINS",
+        description="Load third-party plugins from the `rice_mcp.plugins` entry-point group.",
+    )
+    mcp_http_farm_tools: bool = Field(
+        default=False,
+        alias="RICE_MCP_HTTP_FARM_TOOLS",
+        description=(
+            "Expose farmer-record MCP tools (register_farm, log_farm_event, get_farm_twin_status) "
+            "over HTTP transports. Off by default: the MCP HTTP endpoint has no per-farm login."
+        ),
+    )
+
     http_timeout_seconds: float = Field(default=15.0, alias="RICE_HTTP_TIMEOUT_SECONDS")
     cache_ttl_seconds: int = Field(default=900, alias="RICE_CACHE_TTL_SECONDS")
     default_state: str = Field(default="Andhra Pradesh", alias="RICE_DEFAULT_STATE")
