@@ -130,9 +130,11 @@ async def api_issue_farm_token(farm_id: str) -> dict[str, Any]:
 
 
 @router.get("/api/farms/{farm_id}/status", dependencies=[Depends(require_farm_access)])
-async def api_farm_status(farm_id: str) -> dict[str, Any]:
+async def api_farm_status(farm_id: str, request: Request) -> dict[str, Any]:
     try:
-        return (await get_farm_twin_status(farm_id=farm_id)).model_dump(mode="json")
+        # Shared process-wide HTTP client when the app runs under a server (see web.py lifespan).
+        client = getattr(request.app.state, "http_client", None)
+        return (await get_farm_twin_status(farm_id=farm_id, client=client)).model_dump(mode="json")
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 

@@ -3,7 +3,10 @@
 - Admin: `Authorization: Bearer <RICE_API_AUTH_TOKEN>`.
 - Farm owner: `Authorization: Bearer <that farm's access token>` (returned once at creation).
 
-Use these as FastAPI dependencies in routers:
+Use these as FastAPI dependencies in routers. They are `async def` on purpose: FastAPI runs
+plain `def` dependencies in a thread pool, and under load those threads fought the event loop
+for the GIL and the store lock (throughput fell from 187 to 80 requests/second at 50 clients).
+The work here is a sub-millisecond SQLite lookup.
 
     @router.get("/api/farms/{farm_id}/thing", dependencies=[Depends(require_farm_access)])
     @router.get("/api/admin/thing", dependencies=[Depends(require_admin)])
@@ -38,7 +41,7 @@ def is_admin(request: Request) -> bool:
     return hmac.compare_digest(token.encode(), expected.encode())
 
 
-def require_admin(request: Request) -> None:
+async def require_admin(request: Request) -> None:
     """Admin-only route. With no admin token configured the route is refused for everyone."""
     if not get_settings().api_auth_token:
         raise HTTPException(
@@ -49,7 +52,7 @@ def require_admin(request: Request) -> None:
         raise HTTPException(status_code=401, detail="Admin Bearer token required.", headers=_BEARER)
 
 
-def require_admin_if_configured(request: Request) -> None:
+async def require_admin_if_configured(request: Request) -> None:
     """Open when no admin token is configured; admin-only once one is."""
     if get_settings().api_auth_token and not is_admin(request):
         raise HTTPException(status_code=401, detail="Admin Bearer token required.", headers=_BEARER)
@@ -61,7 +64,7 @@ def has_farm_access(farm_id: str, request: Request) -> bool:
     return get_farm_store().verify_access_token(farm_id, bearer_token(request))
 
 
-def require_farm_access(farm_id: str, request: Request) -> None:
+async def require_farm_access(farm_id: str, request: Request) -> None:
     """Route under /api/farms/{farm_id}: needs that farm's token or the admin token.
 
     A wrong token and an unknown farm give the same 401, so farm IDs cannot be probed.

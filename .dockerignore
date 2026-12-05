@@ -1,0 +1,17 @@
+# Never send secrets or local state to the Docker daemon.
+.env
+.env.*
+!.env.example
+data/
+*.db
+*.db-shm
+*.db-wal
+.git
+.venv
+.pytest_cache
+.ruff_cache
+**/__pycache__
+tests/
+benchmarks/results/
+dist/
+build/

@@ -1,17 +1,14 @@
+# RICE: web app + MCP server. Keys come from .env at run time (never baked into the image).
+#
+#   docker compose up --build -d
+#   curl http://localhost:8080/health
+#
+# Before exposing the web app beyond localhost set RICE_API_AUTH_TOKEN (admin) in .env and
+# read docs/SECURITY.md.
 services:
-  rice-mcp:
-    build: .
-    container_name: rice-mcp-server
-    command: ["rice-mcp", "--transport", "streamable-http", "--host", "0.0.0.0", "--port", "8000"]
-    ports:
-      - "8000:8000"
-    env_file:
-      - path: .env
-        required: false
-    restart: unless-stopped
-
   rice-studio:
     build: .
+    image: rice-mcp:local
     container_name: rice-web-studio
     command: ["rice-web", "--host", "0.0.0.0", "--port", "8080"]
     ports:
@@ -19,4 +16,30 @@ services:
     env_file:
       - path: .env
         required: false
+    volumes:
+      - rice-data:/data
     restart: unless-stopped
+
+  rice-mcp:
+    build: .
+    image: rice-mcp:local
+    container_name: rice-mcp-server
+    command: ["rice-mcp", "--transport", "streamable-http", "--host", "0.0.0.0", "--port", "8000"]
+    # The MCP HTTP endpoint has no login. It is published on localhost only; put an
+    # authenticating proxy in front of it before you publish it anywhere else.
+    ports:
+      - "127.0.0.1:8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - rice-data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8000), 3).close()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+volumes:
+  rice-data:

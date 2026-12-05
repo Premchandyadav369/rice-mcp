@@ -190,3 +190,20 @@ def test_updating_a_farm_keeps_its_events_and_token(tmp_path):
     assert not store.verify_access_token(farm.farm_id, token + "x")
     assert not store.verify_access_token(farm.farm_id, None)
     assert not store.verify_access_token("AP-NOPE", token)
+
+
+@respx.mock
+def test_status_uses_one_shared_http_client_when_the_app_runs_under_a_server(make_client, forecast_payload):
+    """Under uvicorn the lifespan creates one httpx client for the process (a client per request
+    cost ~27 ms CPU and capped the server near 40 status requests/second)."""
+    respx.get(FORECAST_URL).mock(return_value=httpx.Response(200, json=forecast_payload))
+    client = make_client()
+    assert getattr(client.app.state, "http_client", None) is None  # no lifespan yet: per-call clients
+    with client:  # runs the lifespan, as a real server does
+        shared = client.app.state.http_client
+        assert isinstance(shared, httpx.AsyncClient) and not shared.is_closed
+        fid, token = register(client)
+        for _ in range(2):
+            assert client.get(f"/api/farms/{fid}/status", headers=bearer(token)).status_code == 200
+        assert client.app.state.http_client is shared
+    assert shared.is_closed

@@ -74,9 +74,15 @@ This exact block is run by `tests/test_foundation_plugins.py::test_extending_md_
 2. Use full paths (`/api/<area>/...`); no prefix is added for you.
 3. Return a `ToolEnvelope` dumped with `.model_dump(mode="json")` so callers get `data`,
    `provenance`, `confidence`, `limitations` and `warnings`. Turn `ValueError` into HTTP 400.
-4. Routes that read or change a farmer's record, act for a phone number, or spend LLM money must
-   use the guards described in `docs/SECURITY.md`. Do not add an open route to farmer data.
-5. Add a test under `tests/` using `TestClient(create_web_app())`.
+4. Routes that read or change a farmer's record or act for a phone number must use the guards in
+   `rice_mcp.security` (see `docs/SECURITY.md`):
+   `dependencies=[Depends(require_farm_access)]` for `/api/farms/{farm_id}/...` routes,
+   `Depends(require_admin)` for operator routes. Do not add an open route to farmer data.
+   A route that spends LLM money must be added to `LLM_PATHS` in `rice_mcp/ops.py`
+   (the one place a plugin author has to touch outside the plugin; say so in your PR).
+5. Upstream calls: pass `client=getattr(request.app.state, "http_client", None)` to SDK functions
+   that accept `client`. Creating an `httpx.AsyncClient` per request costs about 27 ms of CPU.
+6. Add a test under `tests/` using the `make_client` fixture (`tests/conftest.py`).
 
 ## Add an MCP tool
 
@@ -108,10 +114,13 @@ plain async functions; they are not auto-discovered, because tools call them dir
 2. Accept `client: httpx.AsyncClient | None = None` and close the client only if you created it.
    Use `get_settings().http_timeout_seconds`.
 3. Put API keys in headers when the upstream allows it. If the key must go in the query string,
-   it is redacted from logs by `rice_mcp.logging_setup` only for the parameter names listed there;
-   add yours to that list.
-4. Read keys from `agridatakit.config.get_settings()` (add a field with an env alias) and add the
-   variable, empty, to `.env.example`.
+   logs are only safe for the parameter names matched by `_SECRET_QUERY_RE` in
+   `agridatakit/config.py` (`appid`, `api-key`, `key`, `token`, ...); add yours there.
+   Never put `str(exc)` of an httpx error into an envelope without `redact_secrets()`:
+   `httpx.HTTPStatusError` messages contain the full request URL.
+4. Read keys from `agridatakit.config.get_settings()` (add a field with an env alias), add the
+   field name to `SECRET_FIELDS` in the same file so its value is scrubbed from logs and
+   responses, and add the variable, empty, to `.env.example`.
 5. Return a `ToolEnvelope` with honest `Provenance`: `data_mode` must say whether the value is
    live, cached, curated or a fallback, and `limitations` must say what the data cannot tell.
    When the upstream is down, either raise or return a fallback that is clearly marked as one.

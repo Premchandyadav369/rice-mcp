@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Any
 
 import httpx
@@ -854,7 +856,20 @@ STUDIO_HTML = r"""<!doctype html>
 
 def create_web_app() -> FastAPI:
     """Create the FastAPI application serving Studio, Offline Farmer PWA, REST API, WhatsApp Webhooks & Metrics."""
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        # One HTTP client for the whole process. Building a client per request costs ~27 ms of
+        # CPU (TLS context + CA bundle) even when every upstream answer comes from the cache;
+        # that capped the server at ~40 farm-status requests/second (scripts/load_test.py).
+        app.state.http_client = httpx.AsyncClient(timeout=get_settings().http_timeout_seconds)
+        try:
+            yield
+        finally:
+            await app.state.http_client.aclose()
+            app.state.http_client = None
+
     app = FastAPI(
+        lifespan=lifespan,
         title="RICE Open Agriculture Intelligence Platform",
         version="1.0.0",
         description=(
@@ -1049,9 +1064,10 @@ def create_web_app() -> FastAPI:
         ).model_dump(mode="json")
 
     @app.post("/api/advisory")
-    async def api_advisory(req: AdvisoryRequest) -> dict[str, Any]:
+    async def api_advisory(req: AdvisoryRequest, request: Request) -> dict[str, Any]:
         try:
-            return (await get_agri_advisory(**req.model_dump())).model_dump(mode="json")
+            client = getattr(request.app.state, "http_client", None)
+            return (await get_agri_advisory(**req.model_dump(), client=client)).model_dump(mode="json")
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
