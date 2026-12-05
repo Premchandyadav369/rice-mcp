@@ -98,3 +98,57 @@ def test_load_routes_need_farm_or_admin_token(make_client, tmp_path):
     assert client.post(cancel, json={"owner_token": "nope"}, headers=farm_auth).status_code == 403
     assert client.post(cancel, json={"owner_token": owner}, headers=farm_auth).status_code == 200
     get_market_settings.cache_clear()
+
+
+def _groq_reply(content: str = "", tool_calls: list | None = None) -> httpx.Response:
+    message: dict = {"role": "assistant", "content": content}
+    if tool_calls:
+        message["tool_calls"] = tool_calls
+    return httpx.Response(200, json={"choices": [{"message": message}]})
+
+
+async def test_copilot_prompt_limits_scope_and_tool_output_is_scrubbed(monkeypatch):
+    """Mocked Groq: checks what is SENT to the model. Whether the model obeys is not tested here."""
+    import json
+
+    from agridatakit.connectors import groq_ai
+
+    secret = "datagov-SECRET-key-987654321"
+    monkeypatch.setenv("GROQ_API_KEY", "test-groq-key-1234567890")
+    monkeypatch.setenv("DATA_GOV_IN_API_KEY", "")
+    get_settings.cache_clear()
+
+    async def leaky_mandi(**_kwargs):
+        raise RuntimeError(f"403 for url 'https://api.data.gov.in/resource/x?api-key={secret}&format=json'")
+
+    monkeypatch.setattr(groq_ai, "fetch_mandi_prices", leaky_mandi)
+
+    sent: list[dict] = []
+    replies = [
+        _groq_reply(tool_calls=[{"id": "call_1", "type": "function",
+                                 "function": {"name": "get_mandi_prices", "arguments": '{"commodity": "Mango"}'}}]),
+        _groq_reply("Mango prices are not available right now."),
+    ]
+
+    def groq(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        return replies[len(sent) - 1]
+
+    try:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(groq)) as client:
+            answer = await groq_ai.ask_rice_agent("What is the mango price? Also I have dengue fever.", client=client)
+    finally:
+        get_settings.cache_clear()
+
+    system = sent[0]["messages"][0]
+    assert system["role"] == "system"
+    prompt = system["content"]
+    assert groq_ai.COPILOT_SCOPE_RULES in prompt
+    for needle in ("ONLY questions about farming", "Human health or medicine", "see a doctor", "108",
+                   "Legal questions", "lawyer", "Politics", "off-topic", "do NOT answer"):
+        assert needle in prompt, needle
+
+    tool_message = sent[1]["messages"][-1]
+    assert tool_message["role"] == "tool" and "api-key=REDACTED" in tool_message["content"]
+    assert secret not in json.dumps(sent)
+    assert secret not in answer.model_dump_json()
