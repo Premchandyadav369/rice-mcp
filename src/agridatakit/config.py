@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from functools import lru_cache
 from pathlib import Path
 
@@ -103,5 +104,11 @@ class RiceSettings(BaseSettings):
 
 @lru_cache(maxsize=1)
 def get_settings() -> RiceSettings:
-    """Return cached runtime settings."""
-    return RiceSettings()
+    """Return cached runtime settings.
+
+    Values come from the environment, then from the env file. The env file is `.env` in the
+    working directory unless `RICE_ENV_FILE` names another path; an empty `RICE_ENV_FILE`
+    means "read no env file" (used by the offline test suite).
+    """
+    env_file = os.environ.get("RICE_ENV_FILE", ".env")
+    return RiceSettings(_env_file=env_file or None)  # type: ignore[call-arg]
