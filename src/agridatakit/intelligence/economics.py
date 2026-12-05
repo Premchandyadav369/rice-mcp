@@ -9,7 +9,7 @@ import httpx
 
 from agridatakit.connectors.agmarknet import fetch_mandi_prices
 from agridatakit.connectors.open_meteo import fetch_weather
-from agridatakit.datasets.crops import CROPS_DATASET_VERIFIED, find_crop
+from agridatakit.datasets.crops import crop_trust_notes, crop_trust_summary, find_crop
 from agridatakit.geo import estimate_road_distance_km, resolve_location
 from agridatakit.schemas import (
     Confidence,
@@ -108,15 +108,19 @@ def calculate_farm_profit(
             source_urls=["https://cacp.dacnet.nic.in/", "https://angrau.ac.in/"],
             data_mode="computed_from_user_input" if expected_price_inr_per_qtl else "curated_dataset",
             geographic_coverage="India / Andhra Pradesh average smallholder cost structure",
-            freshness=f"Cost & yield bands verified {CROPS_DATASET_VERIFIED}",
+            freshness=crop_trust_summary(profile.crop_id, ("cost", "yield", "reference_price")),
             attribution="RICE Open Agriculture Stack; substitute your local labor/lease rates for exact accounting.",
         ),
         confidence=Confidence(
-            level="medium",
-            score=0.76,
-            rationale="Exact arithmetic over verified regional yield & cost ranges; real net income depends strongly on realized harvest price and weather.",
+            level="low",
+            score=0.35,
+            rationale="The arithmetic is exact, but the built-in cost of cultivation is UNVERIFIED (written from model memory) and the yield band is at best partly verified; "
+            "real net income depends strongly on your own costs, realized harvest price and weather.",
         ),
-        limitations=[
+        limitations=([] if custom_cost_inr_per_acre is not None else crop_trust_notes(profile.crop_id, ("cost",)))
+        + crop_trust_notes(profile.crop_id, ("yield",))
+        + ([] if expected_price_inr_per_qtl is not None else crop_trust_notes(profile.crop_id, ("reference_price",)))
+        + [
             "Does not deduct family labor imputed cost (C2) unless included in custom_cost_inr_per_acre.",
             "Perishable crops (mango, tomato, banana) face sharp intraday price swings and spoilage losses.",
         ],
@@ -167,22 +171,25 @@ async def compare_commodities(
         status="ok",
         data={"state_filter": state or "All India", "comparison": rows},
         provenance=Provenance(
-            source="AGMARKNET live API" if any_live else "RICE Curated India/AP Mandi Reference Dataset",
+            source="AGMARKNET live API" if any_live else "ILLUSTRATIVE PLACEHOLDER PRICES (invented; not real market data)",
             source_urls=["https://data.gov.in/", "https://agmarknet.gov.in/"],
             data_mode="live_api" if any_live else "reference_fallback",
             geographic_coverage=state or "All India",
-            freshness="Live AGMARKNET" if any_live else "Reference benchmark snapshot (NOT live auction)",
+            freshness="Live AGMARKNET" if any_live else "No date: illustrative placeholder prices, never observed in any market",
             attribution="Set DATA_GOV_IN_API_KEY for live intraday AGMARKNET comparisons.",
         ),
         confidence=Confidence(
             level="high" if any_live else "low",
-            score=0.88 if any_live else 0.45,
+            score=0.88 if any_live else 0.10,
             rationale="Direct comparison of modal prices and spreads across requested commodities.",
         ),
         limitations=(
             []
             if any_live
-            else ["Using reference benchmark prices because live DATA_GOV_IN_API_KEY is not active."]
+            else [
+                "ILLUSTRATIVE PLACEHOLDER PRICES - NOT REAL MARKET DATA: invented numbers shown because no live AGMARKNET feed is active. "
+                "Do not choose a crop or a market from them."
+            ]
         ),
     )
 
@@ -349,7 +356,7 @@ async def compare_markets_net_profit(
         provenance=Provenance(
             source=(
                 "RICE Post-Harvest Q10 Spoilage & Transport Economics + "
-                + ("Live AGMARKNET" if is_live_price else "RICE Reference Mandi Dataset")
+                + ("Live AGMARKNET" if is_live_price else "ILLUSTRATIVE PLACEHOLDER PRICES (invented; not real market data)")
                 + (" + Live Open-Meteo Temp" if live_temp_used else "")
             ),
             source_urls=mandi_env.provenance.source_urls
@@ -360,12 +367,13 @@ async def compare_markets_net_profit(
             attribution="Q10 horticultural respiration model + road circuity factor 1.28x.",
         ),
         confidence=Confidence(
-            level="high" if is_live_price else "medium",
-            score=0.84 if is_live_price else 0.58,
+            level="high" if is_live_price else "low",
+            score=0.84 if is_live_price else 0.10,
             rationale=(
                 "Exact transport, commission, and Q10 thermal spoilage math over live mandi prices."
                 if is_live_price
-                else "Exact transport & Q10 thermal spoilage model over reference seasonal mandi benchmarks; confirm live buyer quotes before loading trucks."
+                else "The transport and spoilage arithmetic runs on ILLUSTRATIVE PLACEHOLDER PRICES (invented, not real); the ranking of markets is a demonstration only. "
+                "Shelf-life and spoilage rates are also unverified. Get real buyer quotes before loading trucks."
             ),
         ),
         limitations=mandi_env.limitations

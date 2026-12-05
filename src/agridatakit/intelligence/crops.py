@@ -272,7 +272,7 @@ async def recommend_crop(
             source_urls=["https://angrau.ac.in/", "https://icar.org.in/"],
             data_mode="hybrid" if live_enriched else "computed_from_user_input",
             geographic_coverage=f"{geo.name}, {geo.state or geo.country}" if geo else "User-supplied field conditions",
-            freshness=f"Crop rules verified {CROPS_DATASET_VERIFIED}; live climate/soil enrichment={live_enriched}",
+            freshness=f"Crop rules last checked {CROPS_DATASET_VERIFIED}: mostly UNVERIFIED (see limitations); live climate/soil enrichment={live_enriched}",
             attribution="RICE Open Agriculture Stack (MIT); agronomy baselines from ICAR/ANGRAU.",
         ),
         confidence=Confidence(
@@ -282,6 +282,9 @@ async def recommend_crop(
         ),
         limitations=limitations
         + [
-            "Profit estimates use reference seasonal prices and average input costs; check local mandi prices and seed availability before sowing."
+            "Profit estimates use UNVERIFIED cultivation costs and yields (written from model memory) and a price that is either the MSP or an unverified figure; "
+            "treat them as rough illustrations and check local mandi prices and seed availability before sowing.",
+            "Crop suitability rules (temperature, water need, soil texture, most pH ranges and durations) are UNVERIFIED: only a few were checked against "
+            "ANGRAU / FAO sources on 2026-12-05 (see docs/DATA_VERIFICATION.md)."
         ],
     )

@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
-from agridatakit.datasets.crops import CROPS_DATASET_VERIFIED, find_crop
+from agridatakit.datasets.crops import crop_trust_notes, crop_trust_summary, find_crop
+from agridatakit.datasets.msp import (
+    FERTILIZER_PRICE_50KG_INR,
+    FERTILIZER_PRICE_AS_OF,
+    FERTILIZER_PRICE_VERIFICATION,
+)
+from agridatakit.datasets.verification import verification_for
 from agridatakit.schemas import (
     Confidence,
     FertilizerPlan,
@@ -13,13 +19,10 @@ from agridatakit.schemas import (
 
 ACRES_PER_HECTARE = 2.47105381
 
-# Indicative Indian subsidized MRP (INR per 50 kg bag, 2025-26 reference)
-FERTILIZER_MRP_50KG_INR = {
-    "Urea (46% N)": 266.50,
-    "DAP (18% N, 46% P2O5)": 1350.00,
-    "SSP (16% P2O5, 11% S)": 480.00,
-    "MOP (60% K2O)": 1650.00,
-}
+# Price of 50 kg of each product (INR), from Department of Fertilizers replies in the Lok Sabha.
+# Values, dates and verification records live in `agridatakit.datasets.msp`.
+# Urea is sold in 45 kg bags (Rs 242 before coating charge and taxes); Rs 269 is the price of 50 kg.
+FERTILIZER_MRP_50KG_INR = FERTILIZER_PRICE_50KG_INR
 
 
 def _adjustment_factor(
@@ -157,14 +160,24 @@ def calculate_fertilizer(
 
     has_soil_test = all(x is not None for x in (soil_n_kg_ha, soil_p_kg_ha, soil_k_kg_ha))
     limitations = [
-        "Prices use indicative subsidized Indian 50 kg bag MRP; local dealer prices & transport may vary.",
+        f"Fertilizer prices are official average MRPs ({FERTILIZER_PRICE_AS_OF}); urea is sold in 45 kg bags (Rs 242 before coating charge and taxes), "
+        "so one '50 kg bag' of urea here is 1.11 real bags. DAP, MOP and SSP prices vary by company and dealer.",
         "Micronutrients (e.g., Zinc Sulphate 10-20 kg/acre in paddy, Boron in mango/chilli) should be added if deficient.",
     ]
     if not has_soil_test:
         limitations.insert(
             0,
-            "Full Soil Health Card N/P/K readings were not provided; used standard ICAR baseline dose without full soil-test adjustment.",
+            "Full Soil Health Card N/P/K readings were not provided; used the curated baseline dose without full soil-test adjustment.",
         )
+
+    # Say how far the recommended dose and the prices were verified (docs/DATA_VERIFICATION.md).
+    dose_check = verification_for("crops", profile.crop_id, "fertilizer_dose")
+    limitations = crop_trust_notes(profile.crop_id, ("fertilizer_dose",)) + limitations
+    limitations += [
+        f"Price of {name.split(' (')[0]}: {rec.status.replace('_', ' ')}. {rec.note}"
+        for name, rec in FERTILIZER_PRICE_VERIFICATION.items()
+        if rec.status != "verified" and any(p.product == name for p in products)
+    ]
 
     plan = FertilizerPlan(
         crop_name=profile.name,
@@ -183,20 +196,22 @@ def calculate_fertilizer(
         status="ok",
         data=plan,
         provenance=Provenance(
-            source="ICAR / ANGRAU Recommended Dose of Fertilizers (RDF) + Soil-Test Adjustment Protocol",
-            source_urls=["https://soilhealth.dac.gov.in/", "https://angrau.ac.in/"],
+            source=f"RICE curated recommended dose for {profile.name} (data check: {dose_check.status.replace('_', ' ')}) + soil-test adjustment",
+            source_urls=dose_check.sources or ["https://soilhealth.dac.gov.in/"],
             data_mode="computed_from_user_input",
             geographic_coverage="India / Andhra Pradesh standard agronomic stoichiometry",
-            freshness=f"RDF & fertilizer grades verified {CROPS_DATASET_VERIFIED}",
+            freshness=crop_trust_summary(profile.crop_id, ("fertilizer_dose",)) + f"; fertilizer prices: {FERTILIZER_PRICE_AS_OF}",
             attribution=f"Stoichiometric nutrient balancing (N: {n_note}, P: {p_note}, K: {k_note}).",
         ),
         confidence=Confidence(
-            level="high" if has_soil_test else "medium",
-            score=0.92 if has_soil_test else 0.72,
+            level=("low" if dose_check.status == "unverified" else "high" if has_soil_test and dose_check.status == "verified" else "medium"),
+            score=(0.30 if dose_check.status == "unverified" else (0.92 if has_soil_test else 0.72) if dose_check.status == "verified" else 0.60),
             rationale=(
-                "Exact stoichiometric fertilizer calculation adjusted with farmer's Soil Health Card N/P/K."
+                f"The arithmetic is exact, but the recommended dose for {profile.name} is {dose_check.status.replace('_', ' ')}: {dose_check.note}"
+                if dose_check.status != "verified"
+                else "Exact stoichiometric fertilizer calculation adjusted with farmer's Soil Health Card N/P/K."
                 if has_soil_test
-                else "Exact stoichiometric calculation using state RDF baseline; provide Soil Health Card N/P/K to prevent over- or under-fertilizing."
+                else "Exact stoichiometric calculation from a recommended dose checked against an official source; provide Soil Health Card N/P/K to prevent over- or under-fertilizing."
             ),
         ),
         limitations=limitations,

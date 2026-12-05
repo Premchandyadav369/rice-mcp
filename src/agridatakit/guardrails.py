@@ -8,18 +8,15 @@ from __future__ import annotations
 
 from typing import Any
 
-# Substances banned or strictly restricted on food/vegetable crops by CIBRC (Govt. of India)
-HAZARDOUS_OR_BANNED_CHEMICALS: dict[str, str] = {
-    "endosulfan": "Banned nationwide in India by Supreme Court order (acute human & aquatic toxicity).",
-    "monocrotophos": "Banned on vegetables in India (WHO Class Ib highly hazardous); severe poisoning risk.",
-    "phorate": "Banned in India (CIBRC 2018 notification, WHO Class Ia extremely hazardous).",
-    "methyl parathion": "Banned in India (WHO Class Ia extremely hazardous organophosphate).",
-    "carbofuran": "Strictly restricted / phased out high-toxicity carbamate; do not apply without licensed supervision.",
-    "phosphamidon": "Banned in India (WHO Class Ia).",
-    "dichlorvos": "Banned in India (CIBRC 2018 notification).",
-    "triazophos": "Banned in India (CIBRC 2018 notification).",
-    "paraquat": "Highly toxic herbicide with no antidote; handle only under strict PPE & licensed advisories.",
-}
+from agridatakit.datasets.pesticides import build_scan_table
+
+# Pesticides banned or restricted in India, built from the official CIB&RC / DPPQS list
+# ("List of pesticides which are banned, refused registration and restricted in use").
+# The rules, their legal references and their verification records live in
+# `agridatakit.datasets.pesticides`; this is the term -> alert-text table used by the scanner.
+# An earlier hand-written table called carbofuran "phased out" and listed paraquat beside banned
+# products; both were wrong (see docs/DATA_VERIFICATION.md).
+HAZARDOUS_OR_BANNED_CHEMICALS: dict[str, str] = build_scan_table()
 
 
 def scan_chemical_safety(text: str) -> list[str]:

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from agridatakit.datasets.schemes import SCHEMES_DATASET, SCHEMES_VERIFIED_DATE
+from agridatakit.datasets.schemes import SCHEME_VERIFICATION, SCHEMES_DATASET, SCHEMES_VERIFIED_DATE
 from agridatakit.schemas import (
     Confidence,
     Provenance,
@@ -46,6 +46,14 @@ def find_schemes(
         notes.append(
             f"With {farmer_land_acres} acres (<=5 acres = Small/Marginal farmer), you qualify for the highest micro-irrigation subsidy slabs under PMKSY / APMIP."
         )
+    # Say how far each matched scheme was verified (docs/DATA_VERIFICATION.md).
+    for s in matches:
+        rec = SCHEME_VERIFICATION.get(s.scheme_id)
+        if rec is None or rec.status != "verified":
+            status = rec.status.replace("_", " ").upper() if rec else "UNVERIFIED"
+            notes.append(f"{s.name.split(' (')[0]}: {status}. {rec.note if rec else 'Not checked against any source.'}")
+    notes.append("The documents_required lists were not checked against any official source for any scheme.")
+    n_verified = sum(1 for s in matches if SCHEME_VERIFICATION.get(s.scheme_id) and SCHEME_VERIFICATION[s.scheme_id].status == "verified")
 
     return ToolEnvelope(
         tool="find_schemes",
@@ -58,21 +66,16 @@ def find_schemes(
         ),
         provenance=Provenance(
             source="RICE Curated Central & Andhra Pradesh Agricultural Schemes Registry",
-            source_urls=[
-                "https://pmkisan.gov.in/",
-                "https://pmfby.gov.in/",
-                "https://apagrisnet.gov.in/",
-                "https://apmip.ap.gov.in/",
-            ],
+            source_urls=[s.official_url for s in matches],
             data_mode="curated_dataset",
             geographic_coverage=f"Central (All India) + {state}",
-            freshness=f"Registry verified {SCHEMES_VERIFIED_DATE}",
+            freshness=f"Benefit summaries checked {SCHEMES_VERIFIED_DATE}: {n_verified} of {len(matches)} matched schemes verified, the rest partly verified (see limitations)",
             attribution="Official Government of India & Government of Andhra Pradesh scheme portals.",
         ),
         confidence=Confidence(
-            level="high" if matches else "low",
-            score=0.86 if matches else 0.30,
-            rationale="Verified official scheme URLs, benefits, and core eligibility criteria.",
+            level=("low" if not matches else "high" if n_verified == len(matches) else "medium"),
+            score=(0.30 if not matches else 0.85 if n_verified == len(matches) else 0.65),
+            rationale="Benefit amounts were checked against official sources on the date shown; eligibility details and document lists were not fully checked, and scheme terms change by government order.",
         ),
         limitations=notes,
     )
