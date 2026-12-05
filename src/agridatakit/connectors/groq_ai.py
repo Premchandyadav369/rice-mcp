@@ -535,6 +535,37 @@ def whisper_language_code(language: str | None) -> str | None:
     return WHISPER_LANGUAGE_CODES.get(key.split("-")[0].split("_")[0])
 
 
+# File types Groq's transcription endpoint accepts (it decides by file-name extension).
+WHISPER_FILE_EXTENSIONS = {"flac", "mp3", "mp4", "mpeg", "mpga", "m4a", "ogg", "opus", "wav", "webm"}
+_AUDIO_MAGIC = (
+    (b"OggS", 0, "ogg"),
+    (b"RIFF", 0, "wav"),
+    (b"\x1a\x45\xdf\xa3", 0, "webm"),
+    (b"fLaC", 0, "flac"),
+    (b"ID3", 0, "mp3"),
+    (b"ftyp", 4, "mp4"),
+)
+
+
+def whisper_filename(filename: str | None, audio_bytes: bytes) -> str:
+    """A file name whose extension Groq accepts.
+
+    Groq rejects e.g. `voice.oga` ("unsupported_audio_format") although the content is plain Ogg.
+    Keep a supported extension; otherwise pick one from the file's magic bytes; else `.webm`
+    (what Android Chrome's MediaRecorder produces).
+    """
+    stem, _, ext = (filename or "voice").rpartition(".")
+    if stem and ext.lower() in WHISPER_FILE_EXTENSIONS:
+        return filename or "voice.webm"
+    base = stem or (filename or "voice")
+    for magic, offset, kind in _AUDIO_MAGIC:
+        if audio_bytes[offset : offset + len(magic)] == magic:
+            return f"{base}.{kind}"
+    if audio_bytes[:2] in (b"\xff\xfb", b"\xff\xf3", b"\xff\xf2"):
+        return f"{base}.mp3"
+    return f"{base}.webm"
+
+
 async def transcribe_farmer_voice(
     audio_bytes: bytes,
     filename: str = "voice.webm",
@@ -562,7 +593,7 @@ async def transcribe_farmer_voice(
             GROQ_AUDIO_URL,
             headers={"Authorization": f"Bearer {settings.groq_api_key}"},
             data=data,
-            files={"file": (filename, audio_bytes, "application/octet-stream")},
+            files={"file": (whisper_filename(filename, audio_bytes), audio_bytes, "application/octet-stream")},
         )
         resp.raise_for_status()
         out = resp.json()

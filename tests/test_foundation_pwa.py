@@ -15,6 +15,7 @@ import respx
 from agridatakit.connectors.groq_ai import (
     GROQ_AUDIO_URL,
     transcribe_farmer_voice,
+    whisper_filename,
     whisper_language_code,
 )
 from rice_mcp.farmer_pwa import FARMER_PWA_HTML, PWA_ICON_FILES, PWA_MANIFEST, read_pwa_icon
@@ -175,3 +176,26 @@ def test_studio_page_escapes_every_server_response():
     # no raw response.json() is used for rendering: all go through safeJson (escDeep)
     assert re.findall(r"await \w+\.json\(\)", script) == ["await res.json()"]  # inside safeJson itself
     assert "safeUrl(s.official_url)" in script
+
+
+def test_whisper_filename_gets_an_extension_groq_accepts():
+    # Found live: Groq answers 400 unsupported_audio_format for "x.oga" and 200 for the same bytes as "x.ogg".
+    assert whisper_filename("voice.oga", b"OggS\x00\x02") == "voice.ogg"
+    assert whisper_filename("voice.webm", b"anything") == "voice.webm"
+    assert whisper_filename("clip.WAV", b"RIFF") == "clip.WAV"
+    assert whisper_filename("blob", b"\x1a\x45\xdf\xa3") == "blob.webm"
+    assert whisper_filename("rec.aac", b"\x00\x00\x00\x20ftypM4A ") == "rec.mp4"
+    assert whisper_filename(None, b"ID3\x04") == "voice.mp3"
+    assert whisper_filename("mystery.bin", b"????") == "mystery.webm"
+
+
+@respx.mock
+def test_upstream_failure_is_a_502_with_a_reason_not_a_bare_500(make_client):
+    respx.post(GROQ_AUDIO_URL).mock(
+        return_value=httpx.Response(400, json={"error": {"message": "file must be one of the following types: [flac mp3]"}})
+    )
+    client = make_client(GROQ_API_KEY="gsk_test_key_0123456789")
+    r = client.post("/api/voice/ask", files={"audio": ("q.webm", b"abc", "audio/webm")}, data={"language": "te"})
+    assert r.status_code == 502
+    assert "HTTP 400 from api.groq.com" in r.json()["detail"] and "file must be one of" in r.json()["detail"]
+    assert "gsk_test_key" not in r.text

@@ -10,6 +10,7 @@ Access (docs/SECURITY.md):
 from __future__ import annotations
 
 from typing import Any, Literal
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
@@ -118,7 +119,14 @@ async def api_issue_farm_token(farm_id: str) -> dict[str, Any]:
         token = get_farm_store().issue_access_token(farm_id)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    return {"farm_id": farm_id, "access_token": token, "access_token_note": TOKEN_NOTE}
+    base = (get_settings().public_base_url or "").rstrip("/")
+    return {
+        "farm_id": farm_id,
+        "access_token": token,
+        "access_token_note": TOKEN_NOTE,
+        # Opening this link on the farmer's phone stores the token there (see farmer_pwa.py).
+        "relink_url": f"{base}/farmer#farm={quote(farm_id)}&token={quote(token)}",
+    }
 
 
 @router.get("/api/farms/{farm_id}/status", dependencies=[Depends(require_farm_access)])

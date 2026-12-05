@@ -5,9 +5,10 @@ from __future__ import annotations
 import argparse
 from typing import Any
 
+import httpx
 import uvicorn
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
-from fastapi.responses import HTMLResponse, PlainTextResponse
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
 from agribench.runner import run_benchmark
@@ -32,7 +33,7 @@ from agridatakit import (
     search_crops,
     transcribe_farmer_voice,
 )
-from agridatakit.config import get_settings
+from agridatakit.config import get_settings, redact_secrets
 from agridatakit.connectors.groq_ai import LANGUAGE_NAMES, whisper_language_code
 from rice_mcp.ops import METRICS, ProductionOpsMiddleware
 from rice_mcp.plugins import include_router_plugins
@@ -863,6 +864,21 @@ def create_web_app() -> FastAPI:
         ),
     )
     app.add_middleware(ProductionOpsMiddleware)
+
+    @app.exception_handler(httpx.HTTPError)
+    async def upstream_error(_request: Request, exc: httpx.HTTPError) -> JSONResponse:
+        """An upstream API (weather, LLM, speech) failed and the route did not handle it:
+        answer 502 with a short reason instead of a bare 500. No URL or key is included."""
+        reason = type(exc).__name__
+        if isinstance(exc, httpx.HTTPStatusError):
+            reason = f"HTTP {exc.response.status_code} from {exc.request.url.host}"
+            try:
+                upstream_message = exc.response.json().get("error", {}).get("message")
+            except Exception:
+                upstream_message = None
+            if upstream_message:
+                reason += f": {redact_secrets(str(upstream_message))[:300]}"
+        return JSONResponse(status_code=502, content={"detail": f"An upstream service failed ({reason}). Please try again."})
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
     async def index() -> str:

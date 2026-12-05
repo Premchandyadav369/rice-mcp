@@ -435,6 +435,17 @@ FARMER_PWA_HTML = r"""<!doctype html>
 
     window.addEventListener('DOMContentLoaded', () => {
       setLang(LANG);
+      // Re-link from a field officer: /farmer#farm=<id>&token=<token>. The fragment is not sent
+      // to the server; it is stored on this phone and removed from the address bar at once.
+      const link = new URLSearchParams(location.hash.slice(1));
+      if (link.get('farm') && link.get('token')) {
+        forgetFarm();
+        localStorage.setItem('rice_farm_id', link.get('farm'));
+        localStorage.setItem('rice_farm_token', link.get('token'));
+        history.replaceState(null, '', location.pathname);
+        refreshFarmStatus();
+        return;
+      }
       const cached = localStorage.getItem('rice_last_status');
       if (cached && farmId()) {
         try {
