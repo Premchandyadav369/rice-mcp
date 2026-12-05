@@ -82,6 +82,16 @@ def _reset_app_state() -> None:
 
 
 @pytest.fixture(autouse=True)
+def _forget_agmarknet_failure():
+    """The AGMARKNET connector remembers a network failure for 10 minutes; not across tests."""
+    from agridatakit.connectors import agmarknet
+
+    agmarknet.reset_live_failure()
+    yield
+    agmarknet.reset_live_failure()
+
+
+@pytest.fixture(autouse=True)
 def offline_unless_live(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch):
     if request.node.get_closest_marker("live") is not None:
         for key, value in _ORIGINAL_ENV.items():

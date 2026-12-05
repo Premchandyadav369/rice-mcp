@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import time
+
 import httpx
 
 from agridatakit.cache import get_cache
-from agridatakit.config import get_settings
+from agridatakit.config import get_settings, redact_secrets
 from agridatakit.datasets.crops import find_crop
 from agridatakit.datasets.mandis import (
     ILLUSTRATIVE_PLACEHOLDER_MANDI_RECORDS,
@@ -22,6 +24,27 @@ from agridatakit.schemas import (
 
 # Official data.gov.in Open Government Data resource ID for Daily AGMARKNET Mandi Prices
 DATA_GOV_AGMARKNET_URL = "https://api.data.gov.in/resource/9ef84268-d588-465a-a308-a864a43d0070"
+
+# data.gov.in refuses or drops connections from outside India. Without these two limits every call
+# (and so every farm status) waited the full HTTP timeout (15 s) before falling back.
+CONNECT_TIMEOUT_SECONDS = 3.0
+NEGATIVE_CACHE_SECONDS = 600.0  # after a network failure, do not try again for 10 minutes
+
+_live_failed_until: float = 0.0  # time.monotonic() until which the live API is skipped
+_live_failure_reason: str = ""
+
+
+def reset_live_failure() -> None:
+    """Forget a remembered network failure (tests; or after fixing connectivity)."""
+    global _live_failed_until, _live_failure_reason
+    _live_failed_until = 0.0
+    _live_failure_reason = ""
+
+
+def _remember_live_failure(reason: str) -> None:
+    global _live_failed_until, _live_failure_reason
+    _live_failed_until = time.monotonic() + NEGATIVE_CACHE_SECONDS
+    _live_failure_reason = reason
 
 
 def _normalize_commodity_name(commodity: str) -> str:
@@ -73,6 +96,10 @@ async def fetch_mandi_prices(
         cached = cache.get(ck)
         if cached is not None:
             live_records = [MandiPriceRecord.model_validate(r) for r in cached]
+        elif time.monotonic() < _live_failed_until:
+            live_error = (
+                f"{_live_failure_reason}; not retried for {int(NEGATIVE_CACHE_SECONDS // 60)} minutes after a network failure"
+            )
         else:
             params: dict[str, str | int] = {
                 "api-key": settings.data_gov_in_api_key,
@@ -85,9 +112,13 @@ async def fetch_mandi_prices(
             if district:
                 params["filters[district]"] = district
             owns = client is None
-            http = client or httpx.AsyncClient(timeout=settings.http_timeout_seconds)
+            timeout = httpx.Timeout(
+                settings.http_timeout_seconds,
+                connect=min(CONNECT_TIMEOUT_SECONDS, settings.http_timeout_seconds),
+            )
+            http = client or httpx.AsyncClient(timeout=timeout)
             try:
-                resp = await http.get(DATA_GOV_AGMARKNET_URL, params=params)
+                resp = await http.get(DATA_GOV_AGMARKNET_URL, params=params, timeout=timeout)
                 resp.raise_for_status()
                 rows = resp.json().get("records") or []
                 for row in rows:
@@ -113,8 +144,11 @@ async def fetch_mandi_prices(
                         continue
                 if live_records:
                     cache.set(ck, [r.model_dump() for r in live_records])
+            except httpx.TransportError as exc:  # connect refused/timed out, DNS, read timeout
+                live_error = redact_secrets(f"{type(exc).__name__}: {exc}")
+                _remember_live_failure(live_error)
             except Exception as exc:
-                live_error = f"{type(exc).__name__}: {exc}"
+                live_error = redact_secrets(f"{type(exc).__name__}: {exc}")
             finally:
                 if owns:
                     await http.aclose()
