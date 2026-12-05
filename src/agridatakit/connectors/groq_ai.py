@@ -13,6 +13,7 @@ from agridatakit.connectors.open_meteo import fetch_rainfall, fetch_weather
 from agridatakit.connectors.openweather import fetch_spray_and_air_quality
 from agridatakit.connectors.soilgrids import fetch_soil_profile
 from agridatakit.geo import resolve_location
+from agridatakit.guardrails import build_verified_facts_from_tools, scan_chemical_safety
 from agridatakit.intelligence.advisory import get_agri_advisory
 from agridatakit.intelligence.crops import recommend_crop, search_crops
 from agridatakit.intelligence.economics import (
@@ -260,6 +261,7 @@ async def ask_rice_agent(
         {"role": "user", "content": question.strip()},
     ]
     tools_invoked: list[str] = []
+    tool_outputs_collected: list[tuple[str, dict[str, Any]]] = []
     collected_limitations: list[str] = []
     final_answer = ""
 
@@ -304,6 +306,7 @@ async def ask_rice_agent(
                     parsed_args = {}
                 tools_invoked.append(fn_name)
                 tool_out = await _dispatch_tool(fn_name, parsed_args, http)
+                tool_outputs_collected.append((fn_name, tool_out))
                 for lim in (tool_out.get("limitations") or [])[:2]:
                     if lim not in collected_limitations:
                         collected_limitations.append(lim)
@@ -336,11 +339,16 @@ async def ask_rice_agent(
     if not final_answer:
         final_answer = "I gathered the live agricultural data, but the model returned an empty summary. Please retry."
 
+    verified_facts = build_verified_facts_from_tools(tool_outputs_collected)
+    safety_alerts = scan_chemical_safety(question + "\n" + final_answer)
+
     report = AgentAnswerReport(
         question=question.strip(),
         language=language,
         answer=final_answer,
         tools_invoked=tools_invoked,
+        verified_facts=verified_facts,
+        safety_alerts=safety_alerts,
         model_used=chosen_model,
     )
 
@@ -354,19 +362,20 @@ async def ask_rice_agent(
             data_mode="hybrid",
             geographic_coverage="Grounded by invoked RICE tools",
             freshness="Live LLM synthesis over live/curated RICE tools",
-            attribution="Inference via Groq API; agricultural calculations via RICE AgriDataKit.",
+            attribution="Inference via Groq API; deterministic verified numbers computed by RICE AgriDataKit.",
         ),
         confidence=Confidence(
             level="high" if tools_invoked else "medium",
-            score=0.84 if tools_invoked else 0.60,
+            score=0.86 if tools_invoked else 0.60,
             rationale=(
-                f"Answer grounded in {len(tools_invoked)} verified RICE tool execution(s): {', '.join(tools_invoked)}."
+                f"Answer grounded in {len(tools_invoked)} verified RICE tool execution(s) with deterministic fact card: {', '.join(tools_invoked)}."
                 if tools_invoked
                 else "Answered without live tool calls; verify specific farm numbers."
             ),
         ),
         limitations=collected_limitations
-        + ["LLM-synthesized natural-language advice should be verified with a local agronomist for high-stakes decisions."],
+        + ["Always rely on the deterministic `verified_facts` card for exact liters, kg, bags, and rupee amounts."],
+        warnings=safety_alerts,
     )
 
 

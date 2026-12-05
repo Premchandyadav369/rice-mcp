@@ -12,7 +12,7 @@ client = TestClient(create_web_app())
 def test_studio_homepage_and_health():
     r_home = client.get("/")
     assert r_home.status_code == 200
-    assert "RICE Open Agriculture Studio" in r_home.text
+    assert "RICE Open Agriculture Platform v1.0" in r_home.text
 
     r_health = client.get("/health")
     assert r_health.status_code == 200
@@ -52,8 +52,8 @@ def test_rest_agribench_and_bad_input():
     r_bench = client.get("/api/agribench/run")
     assert r_bench.status_code == 200
     body = r_bench.json()
-    assert body["total_cases"] == 25
-    assert body["passed_cases"] == 25
+    assert body["total_cases"] == 35
+    assert body["passed_cases"] == 35
 
     r_bad = client.post("/api/fertilizer", json={"crop": "unknown_crop", "area_acres": 1.0})
     assert r_bad.status_code == 400

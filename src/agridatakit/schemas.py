@@ -151,6 +151,8 @@ class AgentAnswerReport(BaseModel):
     language: str
     answer: str
     tools_invoked: list[str]
+    verified_facts: list[dict[str, str]] = Field(default_factory=list)
+    safety_alerts: list[str] = Field(default_factory=list)
     model_used: str
 
 

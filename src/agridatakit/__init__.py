@@ -1,4 +1,4 @@
-"""AgriDataKit — Open-source Python SDK for Indian & global agricultural intelligence."""
+"""AgriDataKit — Open-source Python SDK for Indian & global agricultural intelligence (v1.0)."""
 
 from agridatakit.connectors.agmarknet import fetch_mandi_prices
 from agridatakit.connectors.groq_ai import (
@@ -15,6 +15,7 @@ from agridatakit.connectors.openweather import (
 )
 from agridatakit.connectors.soilgrids import classify_usda_texture, fetch_soil_profile
 from agridatakit.geo import estimate_road_distance_km, haversine_km, resolve_location
+from agridatakit.guardrails import build_verified_facts_from_tools, scan_chemical_safety
 from agridatakit.intelligence.advisory import get_agri_advisory
 from agridatakit.intelligence.crops import recommend_crop, search_crops
 from agridatakit.intelligence.economics import (
@@ -22,17 +23,25 @@ from agridatakit.intelligence.economics import (
     compare_commodities,
     compare_markets_net_profit,
 )
+from agridatakit.intelligence.farm_twin import (
+    get_farm_twin_status,
+    log_farm_activity,
+    register_farm_twin,
+)
 from agridatakit.intelligence.fertilizer import calculate_fertilizer
 from agridatakit.intelligence.irrigation import get_irrigation_advice
 from agridatakit.intelligence.schemes import find_schemes
 from agridatakit.intelligence.soil import analyze_soil
+from agridatakit.storage import FarmTwinStore, get_farm_store
 
-__version__ = "0.2.0"
+__version__ = "1.0.0"
 
 __all__ = [
+    "FarmTwinStore",
     "__version__",
     "analyze_soil",
     "ask_rice_agent",
+    "build_verified_facts_from_tools",
     "calculate_farm_profit",
     "calculate_fertilizer",
     "classify_usda_texture",
@@ -50,10 +59,15 @@ __all__ = [
     "fetch_weather",
     "find_schemes",
     "get_agri_advisory",
+    "get_farm_store",
+    "get_farm_twin_status",
     "get_irrigation_advice",
     "haversine_km",
+    "log_farm_activity",
     "recommend_crop",
+    "register_farm_twin",
     "resolve_location",
+    "scan_chemical_safety",
     "search_crops",
     "transcribe_farmer_voice",
 ]

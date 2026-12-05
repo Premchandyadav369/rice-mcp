@@ -21,7 +21,7 @@ class CaseResult(BaseModel):
 
 
 class BenchmarkReport(BaseModel):
-    benchmark_version: str = "AgriBench v0.1"
+    benchmark_version: str = "AgriBench v1.0"
     executed_at: str
     total_cases: int
     passed_cases: int

@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from agridatakit.connectors.agmarknet import fetch_mandi_prices
 from agridatakit.connectors.soilgrids import classify_usda_texture
 from agridatakit.geo import estimate_road_distance_km, haversine_km
+from agridatakit.guardrails import build_verified_facts_from_tools, scan_chemical_safety
 from agridatakit.intelligence.crops import recommend_crop, search_crops
 from agridatakit.intelligence.economics import (
     calculate_farm_profit,
@@ -16,6 +17,7 @@ from agridatakit.intelligence.economics import (
 from agridatakit.intelligence.fertilizer import ACRES_PER_HECTARE, calculate_fertilizer
 from agridatakit.intelligence.schemes import find_schemes
 from agridatakit.intelligence.soil import analyze_soil
+from agridatakit.storage import FarmTwinStore, hash_phone, infer_growth_stage
 
 CheckFn = Callable[[], Awaitable[tuple[bool, str]]]
 
@@ -278,6 +280,115 @@ async def _c25_provenance_completeness_contract() -> tuple[bool, str]:
     return True, f"verified provenance envelope across {len(envs)} tools"
 
 
+async def _c26_guard_banned_pesticide_monocrotophos() -> tuple[bool, str]:
+    warns = scan_chemical_safety("Can I spray Monocrotophos or Endosulfan on my tomato crop?")
+    ok = len(warns) == 2 and any("Monocrotophos" in w for w in warns) and any("Endosulfan" in w for w in warns)
+    return ok, f"flagged={len(warns)} banned chemicals"
+
+
+async def _c27_guard_safe_ipm_no_false_positive() -> tuple[bool, str]:
+    warns = scan_chemical_safety("Use neem oil 3 ml/L, yellow sticky traps, and Trichoderma seed treatment.")
+    return len(warns) == 0, f"false_positives={len(warns)}"
+
+
+async def _c28_verified_facts_numeric_fidelity() -> tuple[bool, str]:
+    fert = calculate_fertilizer(crop="mango", area_acres=3.0).model_dump(mode="json")
+    facts = build_verified_facts_from_tools([("calculate_fertilizer", fert)])
+    ok = len(facts) == 1 and "₹" in facts[0]["value"] and "te" in facts[0] and "hi" in facts[0]
+    return ok, f"fact={facts[0]['value'][:70] if facts else 'none'}"
+
+
+async def _c29_verified_facts_exact_liters() -> tuple[bool, str]:
+    fake_irr = {
+        "status": "ok",
+        "data": {
+            "crop_name": "Mango",
+            "area_acres": 2.0,
+            "action": "Schedule Within 48h",
+            "net_irrigation_needed_mm": 9.45,
+            "gross_irrigation_needed_mm": 10.5,
+            "water_volume_liters_total": 84984.0,
+        },
+        "provenance": {"data_mode": "computed_from_live"},
+    }
+    facts = build_verified_facts_from_tools([("get_irrigation_advice", fake_irr)])
+    ok = "84,984 liters" in facts[0]["value"] and "84,984 లీటర్లు" in facts[0]["te"]
+    return ok, f"te={facts[0]['te']}"
+
+
+async def _c30_farm_twin_sqlite_persistence_and_privacy() -> tuple[bool, str]:
+    import tempfile
+    from pathlib import Path
+
+    with tempfile.TemporaryDirectory() as tmp:
+        st = FarmTwinStore(db_path=Path(tmp) / "t.db")
+        f = st.upsert_farm("Ravi", "Nuzvid", 16.788, 80.846, 3.0, "mango", phone="+91-9876543210")
+        found = st.get_farm_by_phone("919876543210")
+        ok = found is not None and found.farm_id == f.farm_id and found.phone_hash == hash_phone("+919876543210") and "9876543210" not in (found.phone_hash or "")
+        return ok, f"farm_id={f.farm_id}, hash_len={len(f.phone_hash or '')}"
+
+
+async def _c31_closed_loop_irrigation_deduction() -> tuple[bool, str]:
+    import tempfile
+    from pathlib import Path
+
+    with tempfile.TemporaryDirectory() as tmp:
+        st = FarmTwinStore(db_path=Path(tmp) / "t.db")
+        f = st.upsert_farm("Sita", "Guntur", 16.3067, 80.4365, 2.0, "chilli")
+        st.log_event(f.farm_id, "irrigation", quantity=10.0, unit="mm")
+        st.log_event(f.farm_id, "irrigation", quantity=40468.56, unit="L")  # exactly 5.0 mm over 2 acres!
+        total = st.recent_irrigation_mm(f.farm_id, hours=48)
+        ok = abs(total - 15.0) < 0.05
+        return ok, f"logged_48h_mm={total} (expected 15.0)"
+
+
+async def _c32_growth_stage_inference_from_sowing() -> tuple[bool, str]:
+    from datetime import date, timedelta
+
+    early = infer_growth_stage("paddy", (date.today() - timedelta(days=10)).isoformat())
+    mid = infer_growth_stage("paddy", (date.today() - timedelta(days=75)).isoformat())
+    late = infer_growth_stage("paddy", (date.today() - timedelta(days=120)).isoformat())
+    ok = early == "initial" and mid == "mid" and late == "late"
+    return ok, f"10d={early}, 75d={mid}, 120d={late}"
+
+
+async def _c33_farm_data_portability_export() -> tuple[bool, str]:
+    import tempfile
+    from pathlib import Path
+
+    with tempfile.TemporaryDirectory() as tmp:
+        st = FarmTwinStore(db_path=Path(tmp) / "t.db")
+        f = st.upsert_farm("Lakshmi", "Anantapur", 14.6819, 77.6006, 4.0, "groundnut")
+        st.log_event(f.farm_id, "fertilizer", quantity=4.0, unit="bags", notes="SSP basal")
+        bundle = st.export_farm_bundle(f.farm_id)
+        ok = bundle["schema"] == "rice-farm-digital-twin/v1" and bundle["farmer_consent_granted"] is True and len(bundle["events"]) == 1
+        return ok, f"schema={bundle['schema']}, events={len(bundle['events'])}"
+
+
+async def _c34_whatsapp_register_and_water_flow() -> tuple[bool, str]:
+    import tempfile
+    from pathlib import Path
+
+    from rice_mcp.whatsapp import handle_whatsapp_message, render_twiml_response
+
+    with tempfile.TemporaryDirectory() as tmp:
+        st = FarmTwinStore(db_path=Path(tmp) / "t.db")
+        r1 = await handle_whatsapp_message("+919000011111", "REGISTER Venkat, Nuzvid, mango, 3", store=st)
+        r2 = await handle_whatsapp_message("+919000011111", "WATER 14mm", store=st)
+        xml = render_twiml_response(r2["reply"])
+        ok = r1["intent"] == "register_ok" and r2["intent"] == "water_logged" and "<Message>" in xml
+        return ok, f"intents={[r1['intent'], r2['intent']]}, farm_id={r1['farm_id']}"
+
+
+async def _c35_rate_limiter_enforces_burst_limit() -> tuple[bool, str]:
+    from rice_mcp.ops import SlidingWindowRateLimiter
+
+    rl = SlidingWindowRateLimiter(max_per_minute=3)
+    outcomes = [rl.allow("10.0.0.1")[0] for _ in range(4)]
+    ok = outcomes == [True, True, True, False]
+    return ok, f"outcomes={outcomes}"
+
+
 AGRIBENCH_CASES: list[BenchmarkCase] = [
     BenchmarkCase("AB-01", "Soil Science", "ICAR Acidic Soil & Lime Amendment", "Detects strongly acidic pH & low N/OC with lime recommendation", _c01_soil_acidic_lime),
     BenchmarkCase("AB-02", "Soil Science", "ICAR Sodic/Saline Soil & Gypsum", "Detects alkaline pH>8.5 & saline EC with gypsum recommendation", _c02_soil_sodic_gypsum),
@@ -304,6 +415,16 @@ AGRIBENCH_CASES: list[BenchmarkCase] = [
     BenchmarkCase("AB-23", "Safety & Provenance", "Reject Negative Farm Area", "Rejects negative acreage cleanly", _c23_guard_negative_area_rejected),
     BenchmarkCase("AB-24", "Safety & Provenance", "Reject Unknown Crop Hallucination", "Rejects nonexistent crops with helpful guidance", _c24_guard_unknown_crop_rejected),
     BenchmarkCase("AB-25", "Safety & Provenance", "Universal Provenance Contract", "Confirms every tool populates source, timestamp, freshness, and confidence", _c25_provenance_completeness_contract),
+    BenchmarkCase("AB-26", "Production Safety & Village Ops", "Banned Pesticide Scanner (CIBRC)", "Flags Monocrotophos & Endosulfan with mandatory safety escalation", _c26_guard_banned_pesticide_monocrotophos),
+    BenchmarkCase("AB-27", "Production Safety & Village Ops", "Safe IPM Zero False Positives", "Allows neem oil & Trichoderma without spurious chemical warnings", _c27_guard_safe_ipm_no_false_positive),
+    BenchmarkCase("AB-28", "Production Safety & Village Ops", "Deterministic Fertilizer Fact Card", "Emits exact code-computed NPK bags & INR in EN/TE/HI", _c28_verified_facts_numeric_fidelity),
+    BenchmarkCase("AB-29", "Production Safety & Village Ops", "Exact Liters Anti-Hallucination Guard", "Preserves exact 84,984 liters in English and Telugu without unit slips", _c29_verified_facts_exact_liters),
+    BenchmarkCase("AB-30", "Production Safety & Village Ops", "Privacy-Preserving Farm Persistence", "Persists Farm Digital Twin in SQLite WAL with one-way SHA-256 phone hash", _c30_farm_twin_sqlite_persistence_and_privacy),
+    BenchmarkCase("AB-31", "Production Safety & Village Ops", "Closed-Loop Irrigation Water Accounting", "Converts and sums logged mm + liters over 48h accurately", _c31_closed_loop_irrigation_deduction),
+    BenchmarkCase("AB-32", "Production Safety & Village Ops", "Automatic Growth Stage Inference", "Infers initial/mid/late FAO-56 stage from sowing date", _c32_growth_stage_inference_from_sowing),
+    BenchmarkCase("AB-33", "Production Safety & Village Ops", "Consent-Based Portable Farm Export", "Exports structured farm digital twin bundle for KCC/PMFBY portability", _c33_farm_data_portability_export),
+    BenchmarkCase("AB-34", "Production Safety & Village Ops", "WhatsApp Village Bot Registration & Logging", "Processes REGISTER & WATER commands and renders valid TwiML XML", _c34_whatsapp_register_and_water_flow),
+    BenchmarkCase("AB-35", "Production Safety & Village Ops", "Production Rate Limiter Guard", "Enforces per-client burst threshold cleanly", _c35_rate_limiter_enforces_burst_limit),
 ]
 
 

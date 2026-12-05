@@ -1,0 +1,24 @@
+name: RICE CI (Lint, Tests & AgriBench v1.0)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: uv sync --extra dev
+      - name: Ruff lint
+        run: uv run ruff check src tests examples
+      - name: Offline tests (unit, mocked, MCP protocol, Web API, Production v1.0)
+        run: uv run pytest -m "not live" -v
+      - name: AgriBench v1.0 Scientific Suite (35 cases)
+        run: uv run rice-bench

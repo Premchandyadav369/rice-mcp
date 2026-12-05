@@ -9,5 +9,8 @@ build/
 .ruff_cache/
 .env
 *.db
+*.db-shm
+*.db-wal
 *.sqlite3
+data/
 benchmarks/results/*.json

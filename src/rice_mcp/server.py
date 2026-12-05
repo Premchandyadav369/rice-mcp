@@ -27,6 +27,11 @@ from agridatakit.intelligence.economics import (
     compare_commodities,
     compare_markets_net_profit,
 )
+from agridatakit.intelligence.farm_twin import (
+    get_farm_twin_status,
+    log_farm_activity,
+    register_farm_twin,
+)
 from agridatakit.intelligence.fertilizer import calculate_fertilizer
 from agridatakit.intelligence.irrigation import get_irrigation_advice
 from agridatakit.intelligence.schemes import find_schemes
@@ -474,6 +479,78 @@ def create_mcp_server(host: str = "0.0.0.0", port: int = 8000) -> FastMCP:
 
     mcp._tool_manager._tools["ask_rice_agent"] = mcp._tool_manager._tools.pop("ask_rice_agent_tool")
     mcp._tool_manager._tools["ask_rice_agent"].name = "ask_rice_agent"
+
+    @mcp.tool()
+    async def register_farm(
+        farmer_name: str,
+        village: str,
+        area_acres: float,
+        crop: str,
+        state: str = "Andhra Pradesh",
+        variety: str | None = None,
+        sowing_date: str | None = None,
+        irrigation_method: str = "drip",
+        soil_ph: float | None = None,
+        soil_n_kg_ha: float | None = None,
+        soil_p_kg_ha: float | None = None,
+        soil_k_kg_ha: float | None = None,
+        preferred_language: str = "te",
+    ) -> dict[str, Any]:
+        """Register or update a persistent smallholder Farm Digital Twin stored in SQLite WAL."""
+        try:
+            res = await register_farm_twin(
+                farmer_name=farmer_name,
+                village=village,
+                area_acres=area_acres,
+                crop=crop,
+                state=state,
+                variety=variety,
+                sowing_date=sowing_date,
+                irrigation_method=irrigation_method,
+                soil_ph=soil_ph,
+                soil_n_kg_ha=soil_n_kg_ha,
+                soil_p_kg_ha=soil_p_kg_ha,
+                soil_k_kg_ha=soil_k_kg_ha,
+                preferred_language=preferred_language,
+            )
+            return res.model_dump(mode="json")
+        except Exception as exc:
+            return _error_envelope("register_farm", exc)
+
+    @mcp.tool()
+    def log_farm_event(
+        farm_id: str,
+        event_type: str,
+        quantity: float | None = None,
+        unit: str | None = None,
+        notes: str = "",
+    ) -> dict[str, Any]:
+        """Log a real-world farm activity (irrigation, fertilizer, spray, harvest, scouting) for closed-loop advisory."""
+        try:
+            res = log_farm_activity(
+                farm_id=farm_id,
+                event_type=event_type,  # type: ignore[arg-type]
+                quantity=quantity,
+                unit=unit,
+                notes=notes,
+            )
+            return res.model_dump(mode="json")
+        except Exception as exc:
+            return _error_envelope("log_farm_event", exc)
+
+    @mcp.tool()
+    async def get_farm_twin_status_tool(farm_id: str) -> dict[str, Any]:
+        """Get a closed-loop Farm Digital Twin brief (automatically subtracts farmer-logged irrigations in last 48h)."""
+        try:
+            res = await get_farm_twin_status(farm_id=farm_id)
+            return res.model_dump(mode="json")
+        except Exception as exc:
+            return _error_envelope("get_farm_twin_status", exc)
+
+    mcp._tool_manager._tools["get_farm_twin_status"] = mcp._tool_manager._tools.pop(
+        "get_farm_twin_status_tool"
+    )
+    mcp._tool_manager._tools["get_farm_twin_status"].name = "get_farm_twin_status"
 
     # ------------------------------------------------------------------
     # 4 MCP RESOURCES

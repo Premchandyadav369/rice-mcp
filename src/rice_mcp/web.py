@@ -6,8 +6,8 @@ import argparse
 from typing import Any
 
 import uvicorn
-from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
-from fastapi.responses import HTMLResponse
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
 from agribench.runner import run_benchmark
@@ -26,12 +26,54 @@ from agridatakit import (
     fetch_weather,
     find_schemes,
     get_agri_advisory,
+    get_farm_store,
+    get_farm_twin_status,
     get_irrigation_advice,
+    log_farm_activity,
     recommend_crop,
+    register_farm_twin,
     search_crops,
     transcribe_farmer_voice,
 )
 from agridatakit.config import get_settings
+from rice_mcp.farmer_pwa import FARMER_PWA_HTML, PWA_MANIFEST, SERVICE_WORKER_JS
+from rice_mcp.ops import METRICS, ProductionOpsMiddleware
+from rice_mcp.whatsapp import handle_whatsapp_message, render_twiml_response
+
+
+class FarmRegisterRequest(BaseModel):
+    farm_id: str | None = None
+    farmer_name: str
+    village: str
+    state: str = "Andhra Pradesh"
+    latitude: float | None = None
+    longitude: float | None = None
+    area_acres: float = Field(..., gt=0)
+    crop: str
+    variety: str | None = None
+    sowing_date: str | None = None
+    growth_stage: str | None = None
+    irrigation_method: str = "drip"
+    soil_ph: float | None = None
+    soil_oc_pct: float | None = None
+    soil_n_kg_ha: float | None = None
+    soil_p_kg_ha: float | None = None
+    soil_k_kg_ha: float | None = None
+    soil_texture: str | None = None
+    preferred_language: str = "te"
+    phone: str | None = None
+
+
+class FarmEventRequest(BaseModel):
+    event_type: str = "irrigation"
+    quantity: float | None = None
+    unit: str | None = "mm"
+    notes: str = ""
+
+
+class WhatsAppSimulateRequest(BaseModel):
+    phone: str = "+919876543210"
+    message: str
 
 
 class AskRequest(BaseModel):
@@ -233,13 +275,13 @@ STUDIO_HTML = """<!doctype html>
   <header>
     <div class="header-inner">
       <div class="brand">
-        <h1>RICE Open Agriculture Studio</h1>
-        <p>RICE MCP (17 Tools) &middot; AgriDataKit SDK &middot; Groq AI Copilot &amp; Crop Doctor &middot; OpenWeather AQI &middot; AgriBench</p>
+        <h1>RICE Open Agriculture Platform v1.0</h1>
+        <p>20 MCP Tools &middot; Persistent Farm Digital Twins &middot; WhatsApp Village Bot &middot; Offline Farmer PWA &middot; Groq AI + Whisper &middot; AgriBench</p>
       </div>
       <div class="pill-row">
-        <span class="pill">Open-Meteo + OpenWeather</span>
-        <span class="pill">Groq AI + Whisper Voice</span>
+        <a class="pill" href="/farmer" style="background:#fff;color:#123c24;font-weight:700;">📱 Open Village Farmer PWA</a>
         <a class="pill" href="/docs" target="_blank">REST OpenAPI /docs</a>
+        <a class="pill" href="/metrics" target="_blank">/metrics</a>
       </div>
     </div>
   </header>
@@ -248,13 +290,14 @@ STUDIO_HTML = """<!doctype html>
     <div class="tabs" id="tabs">
       <button class="tab-btn active" data-tab="advisory">Farm Digital Twin</button>
       <button class="tab-btn" data-tab="copilot">AI Copilot (EN/TE/HI)</button>
+      <button class="tab-btn" data-tab="whatsapp">WhatsApp Village Bot</button>
       <button class="tab-btn" data-tab="doctor">Crop Doctor</button>
       <button class="tab-btn" data-tab="spray">Spray Window &amp; AQI</button>
       <button class="tab-btn" data-tab="postharvest">Mango &amp; Mandi Net Profit</button>
       <button class="tab-btn" data-tab="soil">Soil Health &amp; Fertilizer</button>
       <button class="tab-btn" data-tab="crops">Crop Recommender</button>
       <button class="tab-btn" data-tab="schemes">Govt Schemes</button>
-      <button class="tab-btn" data-tab="bench">AgriBench Live Eval</button>
+      <button class="tab-btn" data-tab="bench">AgriBench v1.0 Eval</button>
     </div>
 
     <div class="grid">
@@ -377,6 +420,23 @@ STUDIO_HTML = """<!doctype html>
           <label style="margin-top:14px;">Or Upload Voice Clip (Groq Whisper EN/TE/HI)</label>
           <input id="voice-file" type="file" accept="audio/*" />
           <button class="btn btn-secondary" onclick="runVoiceAsk()">Transcribe Voice &amp; Ask Copilot</button>
+        </div>
+
+        <!-- WHATSAPP VILLAGE BOT SIMULATOR -->
+        <div class="panel hidden" id="panel-whatsapp">
+          <h2>WhatsApp Village Bot Simulator</h2>
+          <p style="font-size:0.82rem;color:var(--muted);margin-top:0;">Tests the live production WhatsApp webhook logic (<code>/webhook/whatsapp/twilio</code> &amp; <code>/webhook/whatsapp/meta</code>) with persistent Farm Digital Twins.</p>
+          <div class="presets">
+            <button class="preset-chip" onclick="presetWA('REGISTER Ravi, Nuzvid, mango, 3')">1. Register Farm</button>
+            <button class="preset-chip" onclick="presetWA('STATUS')">2. Get Status</button>
+            <button class="preset-chip" onclick="presetWA('WATER 12mm')">3. Log Water 12mm</button>
+            <button class="preset-chip" onclick="presetWA('STATUS')">4. Re-Check Closed Loop</button>
+          </div>
+          <label>Simulated Farmer Phone (stored only as SHA-256 hash)</label>
+          <input id="wa-phone" value="+919876543210" />
+          <label>Inbound WhatsApp Message</label>
+          <input id="wa-msg" value="REGISTER Ravi, Nuzvid, mango, 3" />
+          <button class="btn" onclick="runWA()">Send Simulated WhatsApp Message</button>
         </div>
 
         <!-- CROP DOCTOR PANEL -->
@@ -700,14 +760,30 @@ STUDIO_HTML = """<!doctype html>
       const env = await res.json();
       if (!res.ok) { document.getElementById('output-body').innerHTML = `<div class="alert-box">${env.detail}</div>`; return; }
       const d = env.data; const prov = renderProvenance(env);
+      const vFacts = (d.verified_facts || []).map(f => `<div class="alert-box" style="background:var(--accent-soft);border-color:#86efac;color:var(--ink);"><strong>✅ ${f.metric}:</strong> ${f.value}</div>`).join('');
+      const sAlerts = (d.safety_alerts || []).map(a => `<div class="alert-box" style="background:var(--danger-soft);border-color:#fca5a5;color:var(--danger);"><strong>⚠️ ${a}</strong></div>`).join('');
       document.getElementById('output-body').innerHTML = `
-        ${prov.top}
+        ${prov.top}${sAlerts}${vFacts}
         <div class="kpi-grid">
           <div class="kpi"><div class="label">Model</div><div class="val" style="font-size:0.9rem">${d.model_used}</div></div>
           <div class="kpi"><div class="label">Live Tools Called</div><div class="val" style="font-size:0.9rem">${(d.tools_invoked || []).join(', ') || 'None'}</div></div>
         </div>
         <div style="white-space:pre-wrap;font-size:0.94rem;line-height:1.6;padding:12px;background:var(--bg);border-radius:10px;border:1px solid var(--border);">${d.answer.replace(/</g,'&lt;')}</div>
         ${prov.bottom}
+      `;
+    }
+    function presetWA(msg) { document.getElementById('wa-msg').value = msg; runWA(); }
+    async function runWA() {
+      setLoading('Processing inbound WhatsApp village farmer message');
+      const res = await fetch('/api/whatsapp/simulate', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ phone: document.getElementById('wa-phone').value, message: document.getElementById('wa-msg').value })
+      });
+      const data = await res.json();
+      document.getElementById('output-body').innerHTML = `
+        <div class="provenance-bar"><span class="badge badge-high">${data.intent}</span><strong>WhatsApp Village Engine</strong><span>Farm ID: <code>${data.farm_id || 'none'}</code></span></div>
+        <div style="white-space:pre-wrap;font-size:0.95rem;line-height:1.55;padding:14px;background:#e7fce8;border:1px solid #bbf7d0;border-radius:14px;max-width:520px;">${(data.reply||'').replace(/</g,'&lt;')}</div>
+        <details><summary>Inspect Webhook Payload</summary><pre>${JSON.stringify(data, null, 2)}</pre></details>
       `;
     }
     async function runVoiceAsk() {
@@ -788,31 +864,52 @@ STUDIO_HTML = """<!doctype html>
 
 
 def create_web_app() -> FastAPI:
-    """Create the FastAPI application serving both the REST API and interactive Studio."""
+    """Create the FastAPI application serving Studio, Offline Farmer PWA, REST API, WhatsApp Webhooks & Metrics."""
     app = FastAPI(
-        title="RICE Open Agriculture Intelligence API",
-        version="0.1.0",
+        title="RICE Open Agriculture Intelligence Platform",
+        version="1.0.0",
         description=(
-            "Evidence-first agricultural intelligence platform powering RICE MCP, AgriDataKit, "
-            "and AgriBench (India-first with Andhra Pradesh flagship coverage, globally extensible)."
+            "Production-grade, evidence-first agricultural intelligence platform for smallholder farmers, "
+            "FPOs, agronomists, and AI agents (RICE MCP 20 tools + Persistent Farm Digital Twins + "
+            "WhatsApp Village Bot + Offline Farmer PWA + AgriBench)."
         ),
     )
+    app.add_middleware(ProductionOpsMiddleware)
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
     async def index() -> str:
         return STUDIO_HTML
+
+    @app.get("/farmer", response_class=HTMLResponse, include_in_schema=False)
+    async def farmer_pwa() -> str:
+        return FARMER_PWA_HTML
+
+    @app.get("/manifest.json", include_in_schema=False)
+    async def pwa_manifest() -> JSONResponse:
+        return JSONResponse(PWA_MANIFEST)
+
+    @app.get("/sw.js", include_in_schema=False)
+    async def pwa_sw() -> Response:
+        return Response(content=SERVICE_WORKER_JS, media_type="application/javascript")
+
+    @app.get("/metrics", response_class=PlainTextResponse)
+    async def prometheus_metrics() -> str:
+        return METRICS.render_prometheus()
 
     @app.get("/health")
     async def health() -> dict[str, Any]:
         settings = get_settings()
         return {
             "status": "ok",
-            "service": "rice-mcp-studio",
-            "version": "0.2.0",
+            "service": "rice-open-agriculture-platform",
+            "version": "1.0.0",
             "live_agmarknet_configured": bool(settings.data_gov_in_api_key),
             "openweather_configured": bool(settings.openweather_api_key),
             "groq_configured": bool(settings.groq_api_key),
             "groq_model": settings.groq_model,
+            "auth_enforced_on_farm_writes": bool(settings.api_auth_token),
+            "rate_limit_per_min": settings.rate_limit_per_min,
+            "store_stats": get_farm_store().stats(),
         }
 
     @app.get("/api/weather")
@@ -1005,6 +1102,91 @@ def create_web_app() -> FastAPI:
             }
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    # --- PERSISTENT FARM DIGITAL TWIN API ---
+
+    @app.post("/api/farms")
+    async def api_register_farm(req: FarmRegisterRequest) -> dict[str, Any]:
+        try:
+            return (await register_farm_twin(**req.model_dump())).model_dump(mode="json")
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/farms")
+    async def api_list_farms(state: str | None = None, limit: int = Query(default=50, ge=1, le=500)) -> dict[str, Any]:
+        farms = get_farm_store().list_farms(state=state, limit=limit)
+        return {"count": len(farms), "farms": [f.model_dump(mode="json") for f in farms]}
+
+    @app.get("/api/farms/{farm_id}/status")
+    async def api_farm_status(farm_id: str) -> dict[str, Any]:
+        try:
+            return (await get_farm_twin_status(farm_id=farm_id)).model_dump(mode="json")
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.post("/api/farms/{farm_id}/events")
+    async def api_log_farm_event(farm_id: str, req: FarmEventRequest) -> dict[str, Any]:
+        try:
+            return log_farm_activity(
+                farm_id=farm_id,
+                event_type=req.event_type,  # type: ignore[arg-type]
+                quantity=req.quantity,
+                unit=req.unit,
+                notes=req.notes,
+            ).model_dump(mode="json")
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.get("/api/farms/{farm_id}/export")
+    async def api_export_farm(farm_id: str) -> dict[str, Any]:
+        try:
+            return get_farm_store().export_farm_bundle(farm_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.delete("/api/farms/{farm_id}")
+    async def api_delete_farm(farm_id: str) -> dict[str, Any]:
+        deleted = get_farm_store().delete_farm(farm_id)
+        if not deleted:
+            raise HTTPException(status_code=404, detail=f"Farm '{farm_id}' not found.")
+        return {"deleted": True, "farm_id": farm_id}
+
+    # --- WHATSAPP BUSINESS & VILLAGE BOT WEBHOOKS ---
+
+    @app.post("/api/whatsapp/simulate")
+    async def api_whatsapp_simulate(req: WhatsAppSimulateRequest) -> dict[str, Any]:
+        return await handle_whatsapp_message(sender_phone=req.phone, body=req.message)
+
+    @app.post("/webhook/whatsapp/twilio")
+    async def webhook_twilio_whatsapp(
+        From: str = Form(default=""),
+        Body: str = Form(default=""),
+    ) -> Response:
+        res = await handle_whatsapp_message(sender_phone=From, body=Body)
+        return Response(content=render_twiml_response(res["reply"]), media_type="application/xml")
+
+    @app.get("/webhook/whatsapp/meta")
+    async def webhook_meta_verify(
+        hub_mode: str = Query(default="", alias="hub.mode"),
+        hub_verify_token: str = Query(default="", alias="hub.verify_token"),
+        hub_challenge: str = Query(default="", alias="hub.challenge"),
+    ) -> PlainTextResponse:
+        if hub_mode == "subscribe" and hub_verify_token == get_settings().whatsapp_verify_token:
+            return PlainTextResponse(hub_challenge)
+        raise HTTPException(status_code=403, detail="WhatsApp verification token mismatch.")
+
+    @app.post("/webhook/whatsapp/meta")
+    async def webhook_meta_inbound(request: Request) -> dict[str, Any]:
+        payload = await request.json()
+        replies: list[dict[str, Any]] = []
+        for entry in payload.get("entry") or []:
+            for change in entry.get("changes") or []:
+                for msg in (change.get("value") or {}).get("messages") or []:
+                    sender = str(msg.get("from") or "unknown")
+                    text_body = (msg.get("text") or {}).get("body", "")
+                    if text_body:
+                        replies.append(await handle_whatsapp_message(sender_phone=sender, body=text_body))
+        return {"status": "ok", "processed": len(replies), "replies": replies}
 
     @app.get("/api/agribench/run")
     async def api_agribench(category: str | None = None) -> dict[str, Any]:

@@ -1,4 +1,4 @@
-"""Configuration for the RICE Open Agriculture Stack."""
+"""Configuration for the RICE Open Agriculture Stack v1.0."""
 
 from __future__ import annotations
 
@@ -21,17 +21,17 @@ class RiceSettings(BaseSettings):
     data_gov_in_api_key: str | None = Field(
         default=None,
         alias="DATA_GOV_IN_API_KEY",
-        description="Optional API key from https://data.gov.in for live AGMARKNET mandi prices.",
+        description="API key from https://data.gov.in for live AGMARKNET mandi prices.",
     )
     openweather_api_key: str | None = Field(
         default=None,
         alias="OPENWEATHER_API_KEY",
-        description="Optional OpenWeatherMap API key for multi-source weather cross-check, AQI & spray windows.",
+        description="OpenWeatherMap API key for multi-source weather cross-check, AQI & spray windows.",
     )
     groq_api_key: str | None = Field(
         default=None,
         alias="GROQ_API_KEY",
-        description="Optional Groq API key for multilingual Farmer Copilot, Crop Doctor & Whisper voice input.",
+        description="Groq API key for multilingual Farmer Copilot, Crop Doctor & Whisper voice input.",
     )
     groq_model: str = Field(
         default="openai/gpt-oss-120b",
@@ -43,19 +43,28 @@ class RiceSettings(BaseSettings):
         alias="GROQ_WHISPER_MODEL",
         description="Groq Whisper speech-to-text model ID.",
     )
-    imd_api_key: str | None = Field(
-        default=None,
-        alias="IMD_API_KEY",
-        description="Optional IMD API key/token for authorized endpoints.",
-    )
+    imd_api_key: str | None = Field(default=None, alias="IMD_API_KEY")
     imd_api_base_url: str = Field(
-        default="https://city.imd.gov.in/api",
-        alias="IMD_API_BASE_URL",
+        default="https://city.imd.gov.in/api", alias="IMD_API_BASE_URL"
     )
+
+    # Production storage, caching, auth & WhatsApp webhooks
+    data_dir: str = Field(default="data", alias="RICE_DATA_DIR")
+    farm_db_path: str | None = Field(default=None, alias="RICE_FARM_DB_PATH")
+    cache_db_path: str | None = Field(default=None, alias="RICE_CACHE_DB_PATH")
+    api_auth_token: str | None = Field(
+        default=None,
+        alias="RICE_API_AUTH_TOKEN",
+        description="Optional Bearer token required for write/admin endpoints in production.",
+    )
+    rate_limit_per_min: int = Field(default=120, alias="RICE_RATE_LIMIT_PER_MIN")
+    whatsapp_verify_token: str = Field(
+        default="rice-verify-token", alias="WHATSAPP_VERIFY_TOKEN"
+    )
+    twilio_auth_token: str | None = Field(default=None, alias="TWILIO_AUTH_TOKEN")
 
     http_timeout_seconds: float = Field(default=15.0, alias="RICE_HTTP_TIMEOUT_SECONDS")
     cache_ttl_seconds: int = Field(default=900, alias="RICE_CACHE_TTL_SECONDS")
-    cache_db_path: str | None = Field(default=None, alias="RICE_CACHE_DB_PATH")
     default_state: str = Field(default="Andhra Pradesh", alias="RICE_DEFAULT_STATE")
     default_country: str = Field(default="India", alias="RICE_DEFAULT_COUNTRY")
 
@@ -65,10 +74,16 @@ class RiceSettings(BaseSettings):
     mcp_port: int = Field(default=8000, alias="RICE_MCP_PORT")
 
     @property
-    def resolved_cache_path(self) -> Path | None:
+    def resolved_cache_path(self) -> Path:
         if self.cache_db_path:
             return Path(self.cache_db_path)
-        return None
+        return Path(self.data_dir) / "rice_cache.db"
+
+    @property
+    def resolved_farm_db_path(self) -> Path:
+        if self.farm_db_path:
+            return Path(self.farm_db_path)
+        return Path(self.data_dir) / "rice_farms.db"
 
 
 @lru_cache(maxsize=1)

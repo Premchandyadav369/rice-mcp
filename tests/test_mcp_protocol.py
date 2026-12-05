@@ -32,9 +32,12 @@ async def test_mcp_server_registers_all_tools_resources_prompts():
         "get_spray_and_air_quality",
         "diagnose_crop_symptoms",
         "ask_rice_agent",
+        "register_farm",
+        "log_farm_event",
+        "get_farm_twin_status",
     }
     assert expected_tools.issubset(tool_names)
-    assert len(tool_names) == 17
+    assert len(tool_names) == 20
 
     resources = await server.list_resources()
     uris = {str(r.uri) for r in resources}

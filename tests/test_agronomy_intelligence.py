@@ -6,6 +6,7 @@ import httpx
 import pytest
 import respx
 
+from agridatakit.cache import get_cache
 from agridatakit.connectors.open_meteo import FORECAST_URL
 from agridatakit.intelligence.crops import recommend_crop, search_crops
 from agridatakit.intelligence.economics import calculate_farm_profit, compare_markets_net_profit
@@ -51,6 +52,7 @@ def test_fertilizer_dap_credit_and_bags():
 @pytest.mark.asyncio
 @respx.mock
 async def test_irrigation_fao56_math_and_efficiency():
+    get_cache().clear()
     respx.get(FORECAST_URL).mock(
         return_value=httpx.Response(
             200,
