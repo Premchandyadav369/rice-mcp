@@ -1,7 +1,7 @@
 # RICE Open Agriculture Stack: one image for the web app (rice-web) and the MCP server (rice-mcp).
 #
 # Secrets: nothing from .env is copied into the image (.dockerignore excludes it, and only the
-# files named below are copied). Pass keys at run time: `docker run --env-file .env ...` or
+# files and directories named below are copied). Pass keys at run time: `docker run --env-file .env ...` or
 # the `env_file` entries in docker-compose.yml.
 
 FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim AS builder
@@ -27,6 +27,8 @@ RUN useradd --system --uid 10001 --home-dir /app rice \
     && mkdir -p /data && chown rice:rice /data
 COPY --from=builder /app/.venv /app/.venv
 COPY README.md LICENSE ./
+# Operator jobs, run with the image's Python, e.g. `python scripts/sync_mandi_prices.py status`.
+COPY scripts/ ./scripts/
 USER rice
 VOLUME ["/data"]
 
