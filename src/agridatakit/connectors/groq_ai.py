@@ -209,7 +209,7 @@ COPILOT_SCOPE_RULES = (
     "farm work, fertilizer, pests and plant diseases, livestock husbandry, post-harvest, mandi prices and "
     "selling, farm costs, and government agricultural schemes. "
     "If the question is about anything else, do NOT answer it and do NOT call tools: reply in one or two "
-    "sentences, in the farmer's language, that you can help only with farming, and point to the right help. "
+    "sentences, in the same language as the question, that you can help only with farming, and point to the right help. "
     "Human health or medicine (illness, fever, dengue, pregnancy, drug doses, mental health): refuse and "
     "say to see a doctor, the nearest PHC or government hospital, or call 108 in an emergency. "
     "Pesticide poisoning of a person is an emergency: say to call 108 and go to a hospital at once, and "
