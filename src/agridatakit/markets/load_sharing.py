@@ -93,7 +93,10 @@ def post_load(
         "share_contact": 1 if share_contact else 0,
         "owner_token_sha256": hashlib.sha256(token.encode()).hexdigest(),
     }
+    cutoff = (today or date.today()) - timedelta(days=get_market_settings().load_retention_days)
     with connect() as conn:
+        # Old posts (and any contact in them) are not kept: delete loads whose date is long past.
+        conn.execute("DELETE FROM loads WHERE ship_date < ?", (cutoff.isoformat(),))
         conn.execute(
             f"INSERT INTO loads ({', '.join(row)}) VALUES ({', '.join('?' for _ in row)})", tuple(row.values())
         )

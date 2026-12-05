@@ -82,6 +82,7 @@ class MarketSettings(BaseSettings):
     # Load sharing
     load_match_radius_km: float = Field(default=25.0, gt=0.0)
     load_match_date_window_days: int = Field(default=1, ge=0)
+    load_retention_days: int = Field(default=30, ge=1, description="Loads are deleted this long after their date.")
 
     # Directories
     load_bundled_directories: bool = True

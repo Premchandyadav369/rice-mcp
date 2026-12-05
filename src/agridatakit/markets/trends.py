@@ -130,12 +130,23 @@ def naive_baseline(series: Series, horizon_days: int = 7) -> dict[str, Any]:
 
     def ma7(index: int) -> float:
         d0 = series[index][0]
-        return statistics.fmean(p for d, p in series[: index + 1] if (d0 - d).days < 7)
+        window = []
+        for d, p in reversed(series[max(0, index - 6) : index + 1]):  # at most 7 stored days back
+            if (d0 - d).days < 7:
+                window.append(p)
+        return statistics.fmean(window)
 
     errors: dict[str, list[tuple[float, float]]] = {"last_value": [], "moving_average_7d": []}
     for i, (d, p) in enumerate(series):
         target = d + timedelta(days=horizon_days)
-        actual = next((ap for ad, ap in series[i + 1 :] if 0 <= (ad - target).days <= 2), None)
+        actual = None
+        for ad, ap in series[i + 1 :]:
+            gap = (ad - target).days
+            if gap > 2:
+                break
+            if gap >= 0:
+                actual = ap
+                break
         if actual is None:
             continue
         errors["last_value"].append((abs(p - actual), abs(p - actual) / actual * 100.0))

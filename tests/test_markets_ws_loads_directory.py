@@ -57,6 +57,17 @@ def test_matching_by_destination_radius_and_date():
     assert len(wide["matches"]) == 4
 
 
+def test_old_loads_are_deleted_when_a_new_one_is_posted():
+    from datetime import timedelta
+
+    from agridatakit.markets.load_sharing import get_load
+
+    old = _post("Nuzvid", 16.788, 80.846, contact="someone", share_contact=True)
+    assert get_load(old["load_id"]) is not None
+    post_load("Nuzvid", 16.788, 80.846, "Vijayawada", "2026-07-01", 10, "Mango", today=TODAY + timedelta(days=45))
+    assert get_load(old["load_id"]) is None  # 30 days after its date, the post and its contact are gone
+
+
 def test_post_load_validation():
     with pytest.raises(ValueError, match="past"):
         _post("Nuzvid", 16.788, 80.846, day="2026-05-01")
