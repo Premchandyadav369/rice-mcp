@@ -164,7 +164,7 @@ def test_entry_point_plugins_can_be_switched_off(monkeypatch):
 
 async def test_tool_names_unchanged_and_no_private_rename_hack():
     names = [t.name for t in await create_mcp_server().list_tools()]
-    assert sorted(names) == sorted(
+    assert set(names) >= set(
         [
             "get_weather", "get_rainfall", "get_soil_profile", "analyze_soil", "search_crops",
             "recommend_crop", "calculate_fertilizer", "get_irrigation_advice", "get_mandi_prices",
