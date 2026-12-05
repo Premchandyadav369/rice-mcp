@@ -164,16 +164,17 @@ def test_entry_point_plugins_can_be_switched_off(monkeypatch):
 
 async def test_tool_names_unchanged_and_no_private_rename_hack():
     names = [t.name for t in await create_mcp_server().list_tools()]
-    assert set(names) >= set(
-        [
-            "get_weather", "get_rainfall", "get_soil_profile", "analyze_soil", "search_crops",
-            "recommend_crop", "calculate_fertilizer", "get_irrigation_advice", "get_mandi_prices",
-            "compare_commodities", "compare_markets_net_profit", "calculate_farm_profit",
-            "find_schemes", "get_agri_advisory", "get_spray_and_air_quality",
-            "diagnose_crop_symptoms", "ask_rice_agent", "register_farm", "log_farm_event",
-            "get_farm_twin_status",
-        ]
-    )
+    assert len(names) == len(set(names))
+    # the 20 original names must all still be there (other workstreams may add more)
+    assert {
+        "get_weather", "get_rainfall", "get_soil_profile", "analyze_soil", "search_crops",
+        "recommend_crop", "calculate_fertilizer", "get_irrigation_advice", "get_mandi_prices",
+        "compare_commodities", "compare_markets_net_profit", "calculate_farm_profit",
+        "find_schemes", "get_agri_advisory", "get_spray_and_air_quality",
+        "diagnose_crop_symptoms", "ask_rice_agent", "register_farm", "log_farm_event",
+        "get_farm_twin_status",
+    } <= set(names)
+    assert not [n for n in names if n.endswith("_tool")]
     src_dir = Path(plugins.__file__).parent
     for path in src_dir.rglob("*.py"):
         assert "_tool_manager" not in path.read_text(), path
@@ -185,7 +186,7 @@ async def test_farm_tools_hidden_on_http_transports_unless_enabled(monkeypatch):
     farm_tools = {"register_farm", "log_farm_event", "get_farm_twin_status"}
     names = {t.name for t in await create_mcp_server(transport="streamable-http").list_tools()}
     assert not (farm_tools & names)
-    assert len(names) == 17
+    assert "get_weather" in names
 
     monkeypatch.setenv("RICE_MCP_HTTP_FARM_TOOLS", "1")
     get_settings.cache_clear()
