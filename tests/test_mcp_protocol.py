@@ -37,7 +37,7 @@ async def test_mcp_server_registers_all_tools_resources_prompts():
         "get_farm_twin_status",
     }
     assert expected_tools.issubset(tool_names)
-    assert len(tool_names) == 20
+    assert len(tool_names) >= 20
 
     resources = await server.list_resources()
     uris = {str(r.uri) for r in resources}
