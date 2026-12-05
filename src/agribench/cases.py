@@ -91,7 +91,7 @@ async def _c06_fert_soil_test_scaling() -> tuple[bool, str]:
 
 async def _c07_fert_ha_to_acre_exact() -> tuple[bool, str]:
     env = calculate_fertilizer(crop="paddy", area_acres=ACRES_PER_HECTARE, soil_n_kg_ha=400, soil_p_kg_ha=15, soil_k_kg_ha=200)
-    ok = abs(env.data.total_npk_kg["N"] - 120.0) < 0.2 and abs(env.data.total_npk_kg["P2O5"] - 60.0) < 0.2
+    ok = abs(env.data.total_npk_kg["N"] - 80.0) < 0.2 and abs(env.data.total_npk_kg["P2O5"] - 60.0) < 0.2  # ANGRAU kharif paddy dose 80-60-40 kg/ha
     return ok, f"1ha_total_N={env.data.total_npk_kg['N']}, P2O5={env.data.total_npk_kg['P2O5']}"
 
 

@@ -1,4 +1,4 @@
-"""AGMARKNET / data.gov.in mandi price connector with transparent reference fallback."""
+"""AGMARKNET / data.gov.in mandi price connector. Without live data it falls back to ILLUSTRATIVE PLACEHOLDER prices (invented, not real)."""
 
 from __future__ import annotations
 
@@ -7,7 +7,10 @@ import httpx
 from agridatakit.cache import get_cache
 from agridatakit.config import get_settings
 from agridatakit.datasets.crops import find_crop
-from agridatakit.datasets.mandis import REFERENCE_MANDI_DATE, REFERENCE_MANDI_RECORDS
+from agridatakit.datasets.mandis import (
+    ILLUSTRATIVE_PLACEHOLDER_MANDI_RECORDS,
+    PLACEHOLDER_PRICE_WARNING,
+)
 from agridatakit.geo import lookup_gazetteer
 from agridatakit.schemas import (
     Confidence,
@@ -58,7 +61,7 @@ async def fetch_mandi_prices(
     limit: int = 20,
     client: httpx.AsyncClient | None = None,
 ) -> ToolEnvelope[MandiPriceReport]:
-    """Fetch mandi prices from live data.gov.in AGMARKNET API, or transparent reference dataset."""
+    """Fetch mandi prices from the live data.gov.in AGMARKNET API; if unavailable, return clearly labelled illustrative placeholder prices."""
     norm_comm = _normalize_commodity_name(commodity)
     settings = get_settings()
     live_records: list[MandiPriceRecord] = []
@@ -148,10 +151,10 @@ async def fetch_mandi_prices(
             ],
         )
 
-    # Transparent reference fallback
+    # Fallback: illustrative placeholder prices (invented; see agridatakit.datasets.mandis)
     matches = [
         r
-        for r in REFERENCE_MANDI_RECORDS
+        for r in ILLUSTRATIVE_PLACEHOLDER_MANDI_RECORDS
         if norm_comm.lower() in r.commodity.lower() or r.commodity.lower() in norm_comm.lower()
     ]
     if state:
@@ -174,9 +177,9 @@ async def fetch_mandi_prices(
     )
 
     reason_warning = (
-        f"Live data.gov.in request failed ({live_error}); returned verified reference mandi benchmarks."
+        f"Live data.gov.in request failed ({live_error}); the prices shown are illustrative placeholders, not real market prices."
         if live_error
-        else "DATA_GOV_IN_API_KEY is not configured; returned RICE reference mandi benchmarks instead of live daily auction prices."
+        else "DATA_GOV_IN_API_KEY is not configured; the prices shown are illustrative placeholders, not real market prices."
     )
 
     return ToolEnvelope(
@@ -184,21 +187,21 @@ async def fetch_mandi_prices(
         status="ok" if matches else "partial",
         data=report,
         provenance=Provenance(
-            source="RICE Curated India/AP Mandi Reference Dataset (AGMARKNET-compatible schema)",
-            source_urls=["https://data.gov.in/", "https://agmarknet.gov.in/"],
+            source="ILLUSTRATIVE PLACEHOLDER PRICES (invented by RICE for demonstration; not real market data)",
+            source_urls=[],
             data_mode="reference_fallback",
             geographic_coverage=state or "Andhra Pradesh & Major Indian Regional Mandis",
-            freshness=f"Reference benchmark snapshot dated {REFERENCE_MANDI_DATE} (NOT live intraday auction)",
+            freshness="No date: these prices are illustrative placeholders that were never observed in any market (data check of 2026-12-05: unverified).",
             attribution="Set DATA_GOV_IN_API_KEY in .env to stream live daily AGMARKNET data.",
         ),
         confidence=Confidence(
             level="low",
-            score=0.45 if matches else 0.15,
-            rationale="Reference seasonal benchmarks only; horticulture & commodity prices fluctuate daily.",
+            score=0.10,
+            rationale="Illustrative placeholder prices only: invented numbers, unverified, with no date. They show how the tool works, not what any market pays.",
         ),
         limitations=[
-            "NOT live daily mandi prices — verify with local AMC / e-NAM before dispatching produce.",
+            PLACEHOLDER_PRICE_WARNING,
             "Set DATA_GOV_IN_API_KEY (free at data.gov.in) to enable live AGMARKNET streaming.",
         ],
-        warnings=[reason_warning],
+        warnings=[PLACEHOLDER_PRICE_WARNING, reason_warning],
     )
