@@ -14,7 +14,9 @@ from mcp.server.fastmcp import FastMCP
 
 from agridatakit.config import get_settings
 from agridatakit.connectors.agmarknet import fetch_mandi_prices
+from agridatakit.connectors.groq_ai import ask_rice_agent, diagnose_crop_symptoms
 from agridatakit.connectors.open_meteo import fetch_rainfall, fetch_weather
+from agridatakit.connectors.openweather import fetch_spray_and_air_quality
 from agridatakit.connectors.soilgrids import fetch_soil_profile
 from agridatakit.datasets.ap_locations import INDIA_AGRI_LOCATIONS
 from agridatakit.datasets.crops import CROP_PROFILES
@@ -414,6 +416,64 @@ def create_mcp_server(host: str = "0.0.0.0", port: int = 8000) -> FastMCP:
         "get_agri_advisory_tool"
     )
     mcp._tool_manager._tools["get_agri_advisory"].name = "get_agri_advisory"
+
+    @mcp.tool()
+    async def get_spray_and_air_quality(
+        location: str | None = None,
+        latitude: float | None = None,
+        longitude: float | None = None,
+    ) -> dict[str, Any]:
+        """Evaluate live foliar/drone spraying suitability & air quality (AQI, PM2.5, Ozone, wind drift) via OpenWeatherMap."""
+        try:
+            res = await fetch_spray_and_air_quality(location=location, latitude=latitude, longitude=longitude)
+            return res.model_dump(mode="json")
+        except Exception as exc:
+            return _error_envelope("get_spray_and_air_quality", exc)
+
+    @mcp.tool()
+    async def diagnose_crop_symptoms_tool(
+        crop: str,
+        symptoms: str,
+        location: str | None = None,
+        latitude: float | None = None,
+        longitude: float | None = None,
+        growth_stage: str = "mid",
+        language: str = "English",
+    ) -> dict[str, Any]:
+        """RICE Crop Doctor: differential plant disease/pest/deficiency triage using Groq AI + live weather microclimate & safe IPM guidance."""
+        try:
+            res = await diagnose_crop_symptoms(
+                crop=crop,
+                symptoms=symptoms,
+                location=location,
+                latitude=latitude,
+                longitude=longitude,
+                growth_stage=growth_stage,
+                language=language,
+            )
+            return res.model_dump(mode="json")
+        except Exception as exc:
+            return _error_envelope("diagnose_crop_symptoms", exc)
+
+    mcp._tool_manager._tools["diagnose_crop_symptoms"] = mcp._tool_manager._tools.pop(
+        "diagnose_crop_symptoms_tool"
+    )
+    mcp._tool_manager._tools["diagnose_crop_symptoms"].name = "diagnose_crop_symptoms"
+
+    @mcp.tool()
+    async def ask_rice_agent_tool(
+        question: str,
+        language: str = "auto",
+    ) -> dict[str, Any]:
+        """Ask the Groq-powered multilingual RICE Farmer Copilot (English, Telugu, Hindi) which automatically invokes live RICE tools."""
+        try:
+            res = await ask_rice_agent(question=question, language=language)
+            return res.model_dump(mode="json")
+        except Exception as exc:
+            return _error_envelope("ask_rice_agent", exc)
+
+    mcp._tool_manager._tools["ask_rice_agent"] = mcp._tool_manager._tools.pop("ask_rice_agent_tool")
+    mcp._tool_manager._tools["ask_rice_agent"].name = "ask_rice_agent"
 
     # ------------------------------------------------------------------
     # 4 MCP RESOURCES

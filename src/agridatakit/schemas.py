@@ -100,6 +100,60 @@ class DailyForecastDay(BaseModel):
     weather_summary: str | None = None
 
 
+class OpenWeatherCrossCheck(BaseModel):
+    station_name: str
+    temperature_c: float
+    feels_like_c: float
+    humidity_pct: float
+    pressure_hpa: float
+    wind_speed_kmh: float
+    description: str
+    temp_delta_vs_open_meteo_c: float | None = None
+
+
+class SprayWindowReport(BaseModel):
+    location: GeoPoint
+    temperature_c: float
+    feels_like_c: float
+    humidity_pct: float
+    wind_speed_kmh: float
+    pressure_hpa: float
+    aqi_index_1_to_5: int | None = None
+    aqi_label: str | None = None
+    pm2_5_ug_m3: float | None = None
+    ozone_ug_m3: float | None = None
+    spray_suitability: Literal["Good", "Caution", "Avoid Spraying"]
+    spray_reasons: list[str]
+    best_spray_hours_note: str
+
+
+class CropDoctorDifferential(BaseModel):
+    condition: str
+    category: Literal["Fungal", "Bacterial", "Viral", "Pest", "Nutrient Deficiency", "Abiotic Stress", "Other"]
+    likelihood: Literal["High", "Moderate", "Low"]
+    matching_clues: list[str]
+    cultural_and_ipm_actions: list[str]
+
+
+class CropDoctorReport(BaseModel):
+    crop: str
+    location: GeoPoint | None = None
+    weather_context: str | None = None
+    symptoms_reported: str
+    differentials: list[CropDoctorDifferential]
+    immediate_field_checks: list[str]
+    escalation_guidance: str
+    model_used: str
+
+
+class AgentAnswerReport(BaseModel):
+    question: str
+    language: str
+    answer: str
+    tools_invoked: list[str]
+    model_used: str
+
+
 class WeatherReport(BaseModel):
     location: GeoPoint
     current: CurrentWeather
@@ -107,6 +161,7 @@ class WeatherReport(BaseModel):
     soil_moisture_top_m3m3: float | None = None
     soil_moisture_root_m3m3: float | None = None
     soil_temperature_6cm_c: float | None = None
+    openweather_crosscheck: OpenWeatherCrossCheck | None = None
     agro_alerts: list[str] = Field(default_factory=list)
 
 

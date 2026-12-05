@@ -23,6 +23,26 @@ class RiceSettings(BaseSettings):
         alias="DATA_GOV_IN_API_KEY",
         description="Optional API key from https://data.gov.in for live AGMARKNET mandi prices.",
     )
+    openweather_api_key: str | None = Field(
+        default=None,
+        alias="OPENWEATHER_API_KEY",
+        description="Optional OpenWeatherMap API key for multi-source weather cross-check, AQI & spray windows.",
+    )
+    groq_api_key: str | None = Field(
+        default=None,
+        alias="GROQ_API_KEY",
+        description="Optional Groq API key for multilingual Farmer Copilot, Crop Doctor & Whisper voice input.",
+    )
+    groq_model: str = Field(
+        default="openai/gpt-oss-120b",
+        alias="GROQ_MODEL",
+        description="Groq chat/tool-calling model ID.",
+    )
+    groq_whisper_model: str = Field(
+        default="whisper-large-v3-turbo",
+        alias="GROQ_WHISPER_MODEL",
+        description="Groq Whisper speech-to-text model ID.",
+    )
     imd_api_key: str | None = Field(
         default=None,
         alias="IMD_API_KEY",

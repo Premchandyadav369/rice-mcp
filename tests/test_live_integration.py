@@ -10,13 +10,17 @@ from datetime import date, timedelta
 import pytest
 
 from agridatakit import (
+    ask_rice_agent,
+    diagnose_crop_symptoms,
     fetch_nasa_power_daily,
     fetch_rainfall,
     fetch_soil_profile,
+    fetch_spray_and_air_quality,
     fetch_weather,
     get_agri_advisory,
     get_irrigation_advice,
 )
+from agridatakit.config import get_settings
 
 
 @pytest.mark.live
@@ -70,3 +74,43 @@ async def test_live_full_farm_advisory_and_irrigation():
     assert adv.status == "ok"
     assert adv.data.localized_summary["te"]
     assert len(adv.data.priority_actions) >= 3
+
+
+@pytest.mark.live
+@pytest.mark.asyncio
+async def test_live_openweather_crosscheck_and_spray():
+    settings = get_settings()
+    if not settings.openweather_api_key:
+        pytest.skip("OPENWEATHER_API_KEY not set")
+    w = await fetch_weather(location="Nuzvid", forecast_days=3)
+    assert w.data.openweather_crosscheck is not None
+    assert w.data.openweather_crosscheck.pressure_hpa > 900
+
+    spray = await fetch_spray_and_air_quality(location="Nuzvid")
+    assert spray.status == "ok"
+    assert spray.data.spray_suitability in ("Good", "Caution", "Avoid Spraying")
+    assert spray.data.aqi_index_1_to_5 in (1, 2, 3, 4, 5)
+
+
+@pytest.mark.live
+@pytest.mark.asyncio
+async def test_live_groq_copilot_and_crop_doctor():
+    settings = get_settings()
+    if not settings.groq_api_key:
+        pytest.skip("GROQ_API_KEY not set")
+    ans = await ask_rice_agent(
+        "I have 2 acres of Banganapalli mango in Nuzvid. What is the weather right now and how many fertilizer bags do I need?",
+        language="English",
+    )
+    assert ans.status == "ok"
+    assert len(ans.data.tools_invoked) >= 1
+    assert len(ans.data.answer) > 40
+
+    doc = await diagnose_crop_symptoms(
+        crop="mango",
+        location="Nuzvid",
+        symptoms="Black sunken spots on ripening fruits and dark lesions on young leaves after humid mornings.",
+    )
+    assert doc.status == "ok"
+    assert len(doc.data.differentials) >= 1
+    assert doc.data.weather_context is not None

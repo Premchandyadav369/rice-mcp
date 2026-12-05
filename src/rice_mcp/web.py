@@ -6,28 +6,47 @@ import argparse
 from typing import Any
 
 import uvicorn
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
 from agribench.runner import run_benchmark
 from agridatakit import (
     analyze_soil,
+    ask_rice_agent,
     calculate_farm_profit,
     calculate_fertilizer,
     compare_commodities,
     compare_markets_net_profit,
+    diagnose_crop_symptoms,
     fetch_mandi_prices,
     fetch_rainfall,
     fetch_soil_profile,
+    fetch_spray_and_air_quality,
     fetch_weather,
     find_schemes,
     get_agri_advisory,
     get_irrigation_advice,
     recommend_crop,
     search_crops,
+    transcribe_farmer_voice,
 )
 from agridatakit.config import get_settings
+
+
+class AskRequest(BaseModel):
+    question: str
+    language: str = "auto"
+
+
+class DoctorRequest(BaseModel):
+    crop: str = "mango"
+    symptoms: str
+    location: str | None = "Nuzvid"
+    latitude: float | None = None
+    longitude: float | None = None
+    growth_stage: str = "mid"
+    language: str = "English"
 
 
 class SoilAnalyzeRequest(BaseModel):
@@ -215,11 +234,11 @@ STUDIO_HTML = """<!doctype html>
     <div class="header-inner">
       <div class="brand">
         <h1>RICE Open Agriculture Studio</h1>
-        <p>RICE MCP (14 Tools) &middot; AgriDataKit Python SDK &middot; AgriBench Scientific Suite &middot; Andhra Pradesh Flagship</p>
+        <p>RICE MCP (17 Tools) &middot; AgriDataKit SDK &middot; Groq AI Copilot &amp; Crop Doctor &middot; OpenWeather AQI &middot; AgriBench</p>
       </div>
       <div class="pill-row">
-        <span class="pill">Live Open-Meteo + SoilGrids</span>
-        <span class="pill">FAO-56 + ICAR Agronomy</span>
+        <span class="pill">Open-Meteo + OpenWeather</span>
+        <span class="pill">Groq AI + Whisper Voice</span>
         <a class="pill" href="/docs" target="_blank">REST OpenAPI /docs</a>
       </div>
     </div>
@@ -228,6 +247,9 @@ STUDIO_HTML = """<!doctype html>
   <main>
     <div class="tabs" id="tabs">
       <button class="tab-btn active" data-tab="advisory">Farm Digital Twin</button>
+      <button class="tab-btn" data-tab="copilot">AI Copilot (EN/TE/HI)</button>
+      <button class="tab-btn" data-tab="doctor">Crop Doctor</button>
+      <button class="tab-btn" data-tab="spray">Spray Window &amp; AQI</button>
       <button class="tab-btn" data-tab="postharvest">Mango &amp; Mandi Net Profit</button>
       <button class="tab-btn" data-tab="soil">Soil Health &amp; Fertilizer</button>
       <button class="tab-btn" data-tab="crops">Crop Recommender</button>
@@ -337,6 +359,50 @@ STUDIO_HTML = """<!doctype html>
           <label>Landholding (acres)</label>
           <input id="sch-acres" type="number" step="0.5" value="2.5" />
           <button class="btn" onclick="runSchemes()">Find Matching Schemes</button>
+        </div>
+
+        <!-- AI COPILOT PANEL -->
+        <div class="panel hidden" id="panel-copilot">
+          <h2>Groq Tool-Calling Farmer Copilot</h2>
+          <div class="presets">
+            <button class="preset-chip" onclick="presetAsk('I have 3 acres of Banganapalli mango in Nuzvid. Should I irrigate today and which mandi nets the most for 30 quintals?')">English Mango Query</button>
+            <button class="preset-chip" onclick="presetAsk('నూజివీడులో 2 ఎకరాల మామిడి తోట ఉంది. ఈ వారం నీరు పెట్టాలా? ప్రభుత్వ పథకాలు ఏమున్నాయి?')">తెలుగు ప్రశ్న</button>
+            <button class="preset-chip" onclick="presetAsk('गुंटूर में 2 एकड़ मिर्च की खेती के लिए खाद और सिंचाई सलाह बताएं।')">हिन्दी प्रश्न</button>
+          </div>
+          <label>Ask in English, Telugu, or Hindi</label>
+          <textarea id="ask-q" rows="4" style="width:100%;padding:9px;border:1px solid var(--border);border-radius:8px;font-family:var(--sans);font-size:0.9rem;">I have 3 acres of Banganapalli mango in Nuzvid. Should I irrigate today and where should I sell 30 quintals?</textarea>
+          <label>Reply Language</label>
+          <select id="ask-lang"><option value="auto" selected>Auto (match farmer)</option><option>English</option><option>Telugu</option><option>Hindi</option></select>
+          <button class="btn" onclick="runCopilot()">Ask RICE AI Copilot</button>
+          <label style="margin-top:14px;">Or Upload Voice Clip (Groq Whisper EN/TE/HI)</label>
+          <input id="voice-file" type="file" accept="audio/*" />
+          <button class="btn btn-secondary" onclick="runVoiceAsk()">Transcribe Voice &amp; Ask Copilot</button>
+        </div>
+
+        <!-- CROP DOCTOR PANEL -->
+        <div class="panel hidden" id="panel-doctor">
+          <h2>RICE Crop Doctor (IPM Triage)</h2>
+          <div class="presets">
+            <button class="preset-chip" onclick="presetDoctor('mango','Nuzvid','Black sunken spots on mango fruits and dark necrotic patches on young panicles after humid morning dew')">Mango Anthracnose</button>
+            <button class="preset-chip" onclick="presetDoctor('chilli','Guntur','Upward curling of young leaves with silvery sheen underneath during hot dry weather')">Chilli Thrips/Mites</button>
+          </div>
+          <div class="row2">
+            <div><label>Crop</label><input id="doc-crop" value="mango" /></div>
+            <div><label>Location</label><input id="doc-loc" value="Nuzvid" /></div>
+          </div>
+          <label>Observed Symptoms</label>
+          <textarea id="doc-sym" rows="4" style="width:100%;padding:9px;border:1px solid var(--border);border-radius:8px;font-family:var(--sans);font-size:0.9rem;">Black sunken spots on mango fruits and dark patches on tender leaves after humid mornings</textarea>
+          <label>Language</label>
+          <select id="doc-lang"><option selected>English</option><option>Telugu</option><option>Hindi</option></select>
+          <button class="btn" onclick="runDoctor()">Run Crop Doctor Triage</button>
+        </div>
+
+        <!-- SPRAY WINDOW & AQI PANEL -->
+        <div class="panel hidden" id="panel-spray">
+          <h2>Spray Window &amp; Air Quality (OpenWeather)</h2>
+          <label>Village / District</label>
+          <input id="spray-loc" value="Nuzvid" />
+          <button class="btn" onclick="runSpray()">Check Live Spray Window &amp; AQI</button>
         </div>
 
         <!-- AGRIBENCH PANEL -->
@@ -612,6 +678,107 @@ STUDIO_HTML = """<!doctype html>
       `;
     }
 
+    function presetAsk(q) {
+      document.getElementById('ask-q').value = q;
+      runCopilot();
+    }
+    function presetDoctor(crop, loc, sym) {
+      document.getElementById('doc-crop').value = crop;
+      document.getElementById('doc-loc').value = loc;
+      document.getElementById('doc-sym').value = sym;
+      runDoctor();
+    }
+    async function runCopilot() {
+      setLoading('Groq AI Copilot is invoking live RICE tools and synthesizing your answer');
+      const res = await fetch('/api/ask', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          question: document.getElementById('ask-q').value,
+          language: document.getElementById('ask-lang').value
+        })
+      });
+      const env = await res.json();
+      if (!res.ok) { document.getElementById('output-body').innerHTML = `<div class="alert-box">${env.detail}</div>`; return; }
+      const d = env.data; const prov = renderProvenance(env);
+      document.getElementById('output-body').innerHTML = `
+        ${prov.top}
+        <div class="kpi-grid">
+          <div class="kpi"><div class="label">Model</div><div class="val" style="font-size:0.9rem">${d.model_used}</div></div>
+          <div class="kpi"><div class="label">Live Tools Called</div><div class="val" style="font-size:0.9rem">${(d.tools_invoked || []).join(', ') || 'None'}</div></div>
+        </div>
+        <div style="white-space:pre-wrap;font-size:0.94rem;line-height:1.6;padding:12px;background:var(--bg);border-radius:10px;border:1px solid var(--border);">${d.answer.replace(/</g,'&lt;')}</div>
+        ${prov.bottom}
+      `;
+    }
+    async function runVoiceAsk() {
+      const f = document.getElementById('voice-file').files[0];
+      if (!f) { alert('Choose an audio file first.'); return; }
+      setLoading('Transcribing with Groq Whisper and running RICE Copilot');
+      const fd = new FormData();
+      fd.append('audio', f);
+      fd.append('language', document.getElementById('ask-lang').value);
+      const res = await fetch('/api/voice/ask', { method: 'POST', body: fd });
+      const data = await res.json();
+      if (!res.ok) { document.getElementById('output-body').innerHTML = `<div class="alert-box">${data.detail}</div>`; return; }
+      document.getElementById('ask-q').value = data.transcript.text;
+      const env = data.advisory; const d = env.data; const prov = renderProvenance(env);
+      document.getElementById('output-body').innerHTML = `
+        ${prov.top}
+        <div class="alert-box" style="background:var(--accent-soft);border-color:#c8e7d3;color:var(--ink);"><strong>Whisper Transcript (${data.transcript.language}):</strong> ${data.transcript.text}</div>
+        <div style="white-space:pre-wrap;font-size:0.94rem;line-height:1.6;padding:12px;background:var(--bg);border-radius:10px;border:1px solid var(--border);">${d.answer.replace(/</g,'&lt;')}</div>
+        ${prov.bottom}
+      `;
+    }
+    async function runDoctor() {
+      setLoading('Analyzing symptoms with Groq IPM reasoning + live local microclimate');
+      const res = await fetch('/api/doctor', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          crop: document.getElementById('doc-crop').value,
+          location: document.getElementById('doc-loc').value || null,
+          symptoms: document.getElementById('doc-sym').value,
+          language: document.getElementById('doc-lang').value
+        })
+      });
+      const env = await res.json();
+      if (!res.ok) { document.getElementById('output-body').innerHTML = `<div class="alert-box">${env.detail}</div>`; return; }
+      const d = env.data; const prov = renderProvenance(env);
+      document.getElementById('output-body').innerHTML = `
+        ${prov.top}
+        <p style="font-size:0.86rem;color:var(--muted);"><strong>Weather Context:</strong> ${d.weather_context || 'N/A'}</p>
+        <h3>Ranked Differential Diagnoses</h3>
+        ${d.differentials.map(df => `<div class="card" style="margin-bottom:10px;padding:12px;">
+          <strong>${df.condition}</strong> <span class="badge ${df.likelihood==='High'?'badge-high':(df.likelihood==='Moderate'?'badge-medium':'badge-low')}">${df.likelihood}</span> <small style="color:var(--muted)">(${df.category})</small>
+          <ul class="list" style="margin-top:6px;">${df.cultural_and_ipm_actions.map(a => `<li>${a}</li>`).join('')}</ul>
+        </div>`).join('')}
+        <h3>Immediate Field Checks</h3>
+        <ul class="list">${d.immediate_field_checks.map(c => `<li>${c}</li>`).join('')}</ul>
+        <div class="alert-box"><strong>Agronomist Escalation:</strong> ${d.escalation_guidance}</div>
+        ${prov.bottom}
+      `;
+    }
+    async function runSpray() {
+      setLoading('Fetching live OpenWeatherMap wind, humidity, temperature & AQI');
+      const loc = encodeURIComponent(document.getElementById('spray-loc').value);
+      const res = await fetch(`/api/spray?location=${loc}`);
+      const env = await res.json();
+      if (!res.ok) { document.getElementById('output-body').innerHTML = `<div class="alert-box">${env.detail}</div>`; return; }
+      const d = env.data; const prov = renderProvenance(env);
+      document.getElementById('output-body').innerHTML = `
+        ${prov.top}
+        <div class="kpi-grid">
+          <div class="kpi"><div class="label">Spray Window</div><div class="val">${d.spray_suitability}</div></div>
+          <div class="kpi"><div class="label">Wind / Temp</div><div class="val">${d.wind_speed_kmh} km/h · ${d.temperature_c}°C</div></div>
+          <div class="kpi"><div class="label">Humidity / Pressure</div><div class="val">${d.humidity_pct}% · ${d.pressure_hpa} hPa</div></div>
+          <div class="kpi"><div class="label">AQI / PM2.5</div><div class="val">${d.aqi_label || 'N/A'} (${d.pm2_5_ug_m3 ?? '-'} µg/m³)</div></div>
+        </div>
+        <h3>Assessment</h3>
+        <ul class="list">${d.spray_reasons.map(r => `<li>${r}</li>`).join('')}</ul>
+        <p style="font-size:0.86rem;color:var(--muted);">${d.best_spray_hours_note}</p>
+        ${prov.bottom}
+      `;
+    }
+
     // Auto-run Nuzvid Mango pilot on first load for instant live impression
     window.addEventListener('DOMContentLoaded', () => runAdvisory());
   </script>
@@ -641,8 +808,11 @@ def create_web_app() -> FastAPI:
         return {
             "status": "ok",
             "service": "rice-mcp-studio",
-            "version": "0.1.0",
+            "version": "0.2.0",
             "live_agmarknet_configured": bool(settings.data_gov_in_api_key),
+            "openweather_configured": bool(settings.openweather_api_key),
+            "groq_configured": bool(settings.groq_api_key),
+            "groq_model": settings.groq_model,
         }
 
     @app.get("/api/weather")
@@ -785,6 +955,54 @@ def create_web_app() -> FastAPI:
     async def api_advisory(req: AdvisoryRequest) -> dict[str, Any]:
         try:
             return (await get_agri_advisory(**req.model_dump())).model_dump(mode="json")
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/spray")
+    async def api_spray(
+        location: str | None = None,
+        latitude: float | None = None,
+        longitude: float | None = None,
+    ) -> dict[str, Any]:
+        try:
+            return (await fetch_spray_and_air_quality(location, latitude, longitude)).model_dump(mode="json")
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/ask")
+    async def api_ask(req: AskRequest) -> dict[str, Any]:
+        try:
+            return (await ask_rice_agent(question=req.question, language=req.language)).model_dump(mode="json")
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/doctor")
+    async def api_doctor(req: DoctorRequest) -> dict[str, Any]:
+        try:
+            return (await diagnose_crop_symptoms(**req.model_dump())).model_dump(mode="json")
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/voice/ask")
+    async def api_voice_ask(
+        audio: UploadFile = File(...),
+        language: str = Form("auto"),
+    ) -> dict[str, Any]:
+        try:
+            raw_bytes = await audio.read()
+            transcript = await transcribe_farmer_voice(
+                audio_bytes=raw_bytes,
+                filename=audio.filename or "voice.webm",
+                language=None if language == "auto" else language,
+            )
+            advisory_env = await ask_rice_agent(
+                question=transcript["text"],
+                language=language,
+            )
+            return {
+                "transcript": transcript,
+                "advisory": advisory_env.model_dump(mode="json"),
+            }
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 

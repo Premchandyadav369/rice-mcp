@@ -13,12 +13,15 @@ from rich.table import Table
 
 from agridatakit import (
     analyze_soil,
+    ask_rice_agent,
     calculate_farm_profit,
     calculate_fertilizer,
     compare_markets_net_profit,
+    diagnose_crop_symptoms,
     fetch_mandi_prices,
     fetch_rainfall,
     fetch_soil_profile,
+    fetch_spray_and_air_quality,
     fetch_weather,
     find_schemes,
     get_agri_advisory,
@@ -273,6 +276,45 @@ def advisory(
         )
     )
     _emit(env, as_json)
+
+
+@app.command()
+def spray(
+    location: str = typer.Option("Nuzvid"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Live OpenWeatherMap spray window & AQI suitability check."""
+    env = asyncio.run(fetch_spray_and_air_quality(location=location))
+    _emit(env, as_json)
+
+
+@app.command()
+def doctor(
+    crop: str = typer.Option("mango"),
+    symptoms: str = typer.Option(..., help="Observed leaf/fruit/stem symptoms"),
+    location: str | None = typer.Option("Nuzvid"),
+    language: str = typer.Option("English"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """RICE Crop Doctor: Groq-powered differential plant health & IPM triage."""
+    env = asyncio.run(
+        diagnose_crop_symptoms(crop=crop, symptoms=symptoms, location=location, language=language)
+    )
+    _emit(env, as_json)
+
+
+@app.command()
+def ask(
+    question: str = typer.Argument(..., help="Ask anything in English, Telugu, or Hindi"),
+    language: str = typer.Option("auto"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Groq tool-calling multilingual Farmer Copilot."""
+    env = asyncio.run(ask_rice_agent(question=question, language=language))
+    if as_json:
+        _emit(env, True)
+        return
+    console.print(Panel(env.data.answer, title=f"RICE Copilot ({env.data.model_used}) — Tools: {', '.join(env.data.tools_invoked) or 'none'}", border_style="green"))
 
 
 if __name__ == "__main__":

@@ -152,3 +152,122 @@ async def test_imd_401_handled_gracefully():
     res = await fetch_imd_city_weather("43181")
     assert res["available"] is False
     assert res["status_code"] == 401
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_openweather_spray_and_aqi_mocked(monkeypatch):
+    monkeypatch.setenv("OPENWEATHER_API_KEY", "test-owm-key")
+    from agridatakit.config import get_settings
+    from agridatakit.connectors.openweather import (
+        OWM_AIR_POLLUTION_URL,
+        OWM_WEATHER_URL,
+        fetch_spray_and_air_quality,
+    )
+
+    get_settings.cache_clear()
+    try:
+        respx.get(OWM_WEATHER_URL).mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    "name": "Nuzvid",
+                    "main": {"temp": 26.5, "feels_like": 27.0, "humidity": 62, "pressure": 1012},
+                    "wind": {"speed": 2.0},  # 7.2 km/h -> Good spray window
+                    "weather": [{"description": "clear sky"}],
+                },
+            )
+        )
+        respx.get(OWM_AIR_POLLUTION_URL).mock(
+            return_value=httpx.Response(
+                200,
+                json={"list": [{"main": {"aqi": 2}, "components": {"pm2_5": 14.2, "o3": 68.0}}]},
+            )
+        )
+        env = await fetch_spray_and_air_quality(location="Nuzvid")
+        assert env.status == "ok"
+        assert env.data.spray_suitability == "Good"
+        assert env.data.aqi_label == "Fair"
+        assert env.data.pm2_5_ug_m3 == 14.2
+    finally:
+        get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_groq_copilot_and_crop_doctor_mocked(monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "test-groq-key")
+    from agridatakit.config import get_settings
+    from agridatakit.connectors.groq_ai import (
+        GROQ_CHAT_URL,
+        ask_rice_agent,
+        diagnose_crop_symptoms,
+    )
+
+    get_settings.cache_clear()
+    try:
+        route = respx.post(GROQ_CHAT_URL)
+        route.side_effect = [
+            httpx.Response(
+                200,
+                json={
+                    "choices": [
+                        {
+                            "message": {
+                                "role": "assistant",
+                                "content": "",
+                                "tool_calls": [
+                                    {
+                                        "id": "call_1",
+                                        "type": "function",
+                                        "function": {
+                                            "name": "calculate_fertilizer",
+                                            "arguments": '{"crop": "mango", "area_acres": 2.0}',
+                                        },
+                                    }
+                                ],
+                            }
+                        }
+                    ]
+                },
+            ),
+            httpx.Response(
+                200,
+                json={
+                    "choices": [
+                        {
+                            "message": {
+                                "role": "assistant",
+                                "content": "For 2 acres of mango, apply DAP, Urea, and MOP per ICAR split schedule.",
+                            }
+                        }
+                    ]
+                },
+            ),
+            httpx.Response(
+                200,
+                json={
+                    "choices": [
+                        {
+                            "message": {
+                                "role": "assistant",
+                                "content": '{"differentials":[{"condition":"Mango Anthracnose","category":"Fungal","likelihood":"High","matching_clues":["black sunken spots"],"cultural_and_ipm_actions":["prune infected twigs","improve canopy airflow"]}],"immediate_field_checks":["inspect panicles"],"escalation_guidance":"Contact KVK Eluru"}',
+                            }
+                        }
+                    ]
+                },
+            ),
+        ]
+
+        ans = await ask_rice_agent("How much fertilizer for 2 acres of mango?")
+        assert ans.status == "ok"
+        assert "calculate_fertilizer" in ans.data.tools_invoked
+        assert "DAP" in ans.data.answer
+
+        doc = await diagnose_crop_symptoms(
+            crop="mango", symptoms="black sunken spots on fruits after humid mornings"
+        )
+        assert doc.status == "ok"
+        assert doc.data.differentials[0].condition == "Mango Anthracnose"
+    finally:
+        get_settings.cache_clear()

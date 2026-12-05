@@ -9,8 +9,8 @@
 
 | Pillar | Package / Command | What It Delivers |
 |---|---|---|
-| **1. RICE MCP Server** | `rice-mcp` (`src/rice_mcp/server.py`) | Official Python MCP SDK server (`stdio` + `streamable-http` + `sse`) exposing **14 tools**, **4 resources**, and **3 workflow prompts** for Claude Desktop, Cursor, ChatGPT/MCP clients, and autonomous agents. |
-| **2. AgriDataKit SDK** | `import agridatakit` (`src/agridatakit/`) | Reusable Python library with live connectors (**Open-Meteo**, **NASA POWER AG**, **ISRIC SoilGrids v2.0**, **AGMARKNET/data.gov.in**, optional **IMD**), 20 ICAR/ANGRAU crop profiles, FAO-56 irrigation, soil-test NPK stoichiometry, and Q10 post-harvest spoilage economics. |
+| **1. RICE MCP Server** | `rice-mcp` (`src/rice_mcp/server.py`) | Official Python MCP SDK server (`stdio` + `streamable-http` + `sse`) exposing **17 tools**, **4 resources**, and **3 workflow prompts** for Claude Desktop, Cursor, ChatGPT/MCP clients, and autonomous agents. |
+| **2. AgriDataKit SDK** | `import agridatakit` (`src/agridatakit/`) | Reusable Python library with live connectors (**Open-Meteo**, **OpenWeatherMap**, **NASA POWER AG**, **ISRIC SoilGrids v2.0**, **AGMARKNET/data.gov.in**, **Groq AI + Whisper**, optional **IMD**), 20 ICAR/ANGRAU crop profiles, FAO-56 irrigation, soil-test NPK stoichiometry, and Q10 post-harvest spoilage economics. |
 | **3. AgriBench Suite** | `rice-bench` (`src/agribench/`) | 25 reproducible scientific & edge-case benchmark tasks measuring soil science, fertilizer mass balance (including DAP N-credit subtraction), crop suitability, Q10 spoilage math, and refusal/provenance discipline. |
 | **4. Farm Intelligence Studio + CLI** | `rice-web` & `rice-cli` | Ready-to-use interactive Web Dashboard + FastAPI OpenAPI REST server (`/docs`) + Rich terminal CLI so farmers, agronomists, and developers can use everything immediately. |
 

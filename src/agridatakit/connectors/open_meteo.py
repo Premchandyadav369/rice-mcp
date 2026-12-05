@@ -147,6 +147,36 @@ async def fetch_weather(
     st_6cm = next((v for v in (hourly.get("soil_temperature_6cm") or []) if v is not None), None)
 
     alerts = _detect_agro_alerts(current, daily_list)
+
+    # Optional multi-source OpenWeatherMap cross-check when OPENWEATHER_API_KEY is configured
+    owm_check = None
+    source_urls = [FORECAST_URL]
+    source_label = "Open-Meteo Weather & Agrometeorology API (ECMWF/GFS/ICON blend)"
+    conf_score = 0.88
+    conf_rationale = "Live gridded NWP forecast with FAO-56 ET0 and modeled topsoil moisture."
+    if settings.openweather_api_key:
+        from agridatakit.connectors.openweather import (
+            OWM_WEATHER_URL,
+            fetch_openweather_crosscheck,
+        )
+
+        owm_check = await fetch_openweather_crosscheck(
+            geo.latitude, geo.longitude, open_meteo_temp_c=current.temperature_c, client=client
+        )
+        if owm_check is not None:
+            source_urls.append(OWM_WEATHER_URL)
+            source_label = "Open-Meteo (Forecast/ET0/Soil) + OpenWeatherMap Live Station Cross-Check"
+            if owm_check.temp_delta_vs_open_meteo_c is not None and abs(owm_check.temp_delta_vs_open_meteo_c) <= 4.0:
+                conf_score = 0.93
+                conf_rationale = (
+                    f"Dual-provider live weather verified: Open-Meteo ({current.temperature_c}°C) and "
+                    f"OpenWeatherMap ({owm_check.temperature_c}°C, station {owm_check.station_name}) agree within {abs(owm_check.temp_delta_vs_open_meteo_c):.1f}°C."
+                )
+            elif owm_check.temp_delta_vs_open_meteo_c is not None:
+                alerts.append(
+                    f"Weather provider divergence ({owm_check.temp_delta_vs_open_meteo_c:+.1f}°C between OpenWeatherMap and Open-Meteo): local microclimate/cloud cover may vary."
+                )
+
     report = WeatherReport(
         location=geo,
         current=current,
@@ -154,6 +184,7 @@ async def fetch_weather(
         soil_moisture_top_m3m3=round(float(sm_top), 3) if sm_top is not None else None,
         soil_moisture_root_m3m3=round(float(sm_root), 3) if sm_root is not None else None,
         soil_temperature_6cm_c=round(float(st_6cm), 1) if st_6cm is not None else None,
+        openweather_crosscheck=owm_check,
         agro_alerts=alerts,
     )
 
@@ -162,17 +193,18 @@ async def fetch_weather(
         status="ok",
         data=report,
         provenance=Provenance(
-            source="Open-Meteo Weather & Agrometeorology API (ECMWF/GFS/ICON blend)",
-            source_urls=[FORECAST_URL],
+            source=source_label,
+            source_urls=source_urls,
             data_mode="live_api",
             geographic_coverage=f"Grid cell centered near ({raw.get('latitude', geo.latitude):.3f}, {raw.get('longitude', geo.longitude):.3f}), ~9-11 km resolution",
             freshness=f"Current observation time {current.time} ({raw.get('timezone', 'Asia/Kolkata')})",
-            attribution="Weather data by Open-Meteo.com (CC BY 4.0).",
+            attribution="Weather data by Open-Meteo.com (CC BY 4.0)"
+            + (" & OpenWeatherMap." if owm_check else "."),
         ),
         confidence=Confidence(
             level="high",
-            score=0.88,
-            rationale="Live gridded NWP forecast with FAO-56 ET0 and modeled topsoil moisture.",
+            score=conf_score,
+            rationale=conf_rationale,
         ),
         limitations=[
             "Convective monsoon showers can vary sharply within 5-10 km of the grid cell.",
