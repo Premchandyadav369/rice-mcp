@@ -132,6 +132,12 @@ FAO56_TABLE22: dict[str, RootZoneCrop] = {
 }
 # Not in Table 22 (so the caller must give root_depth_m and depletion_fraction_p): mango, turmeric.
 
+# Crops whose mid- and late-season Kc in the RICE crop profile were compared with FAO-56
+# Table 12 (https://www.fao.org/3/x0490e/x0490e0b.htm) on 2026-12-05 and agree.
+KC_CHECKED_AGAINST_FAO56 = frozenset(
+    {"paddy", "maize", "groundnut", "cotton", "tomato", "chickpea", "soybean", "onion", "potato"}
+)
+
 # FAO-56 Annex 8: "For many annual crops, Zr min can be estimated as 0.15 to 0.20 m."
 ZR_MIN_ANNUAL_M = 0.20
 
@@ -405,7 +411,7 @@ async def get_soil_water_balance(
     irrigation_events_are_net: bool = False,
     irrigation_method: str = "drip",
     area_acres: float = 1.0,
-    history_days: int = 30,
+    history_days: int = 60,
     initial_depletion_mm: float | None = None,
     client: httpx.AsyncClient | None = None,
 ) -> ToolEnvelope[dict[str, Any]]:
@@ -475,10 +481,10 @@ async def get_soil_water_balance(
     else:
         kc_used = float(profile.kc_stages[stage])
         kc_basis = f"RICE crop profile '{profile.crop_id}', stage '{stage}' (curated dataset)"
-        if profile.crop_id in ("mango", "turmeric", "coconut", "chilli", "red_gram", "black_gram"):
+        if profile.crop_id not in KC_CHECKED_AGAINST_FAO56 or stage not in ("mid", "late"):
             warnings.append(
-                f"The Kc for {profile.name} comes from the RICE curated crop profile and was not "
-                "checked against FAO-56 Table 12 in this work."
+                f"The Kc for {profile.name} ({stage} stage) comes from the RICE curated crop "
+                "profile and was not checked against FAO-56 Table 12 in this work."
             )
 
     geo = await resolve_location(location, latitude, longitude, client=client)

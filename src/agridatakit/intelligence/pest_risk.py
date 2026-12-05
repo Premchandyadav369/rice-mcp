@@ -387,6 +387,8 @@ async def get_pest_disease_risk(
         "and have not been validated against disease records for Andhra Pradesh.",
         "Hourly weather is Open-Meteo model data for a ~9-11 km grid cell; leaf wetness is not "
         "measured (RH >= 90 % stands in for it).",
+        "The forecast week is weaker evidence than the past week: forecast night humidity can run "
+        "well above what is later recorded (seen for Nuzvid on 2026-12-05).",
         "No pesticide product or dose is recommended by this tool.",
     ]
     if not rules:

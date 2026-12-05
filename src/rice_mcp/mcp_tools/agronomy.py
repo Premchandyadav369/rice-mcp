@@ -36,7 +36,7 @@ def register(mcp: FastMCP) -> None:
         irrigation_events_are_net: bool = False,
         irrigation_method: str = "drip",
         area_acres: float = 1.0,
-        history_days: int = 30,
+        history_days: int = 60,
         initial_depletion_mm: float | None = None,
     ) -> dict[str, Any]:
         """Daily root-zone soil-water balance (FAO-56 chapter 8) with a 7-day irrigation schedule.

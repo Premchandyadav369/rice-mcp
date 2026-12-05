@@ -176,6 +176,7 @@ async def test_water_balance_tool_with_mocked_weather():
         irrigation_events=[{"date": "2026-03-30", "mm": 100}],  # last past day, sprinkler
         irrigation_method="sprinkler",
         area_acres=2.0,
+        history_days=30,
     )
     d = env.data
     assert env.tool == "get_soil_water_balance" and env.status == "ok"
@@ -219,12 +220,13 @@ async def test_water_balance_refuses_to_guess_for_mango_and_bad_inputs():
 async def test_mango_runs_when_caller_gives_root_depth_and_p_and_paddy_warns():
     respx.get(FORECAST_URL).mock(return_value=httpx.Response(200, json=_mock_daily()))
     env = await get_soil_water_balance(
-        crop="mango", location="Nuzvid", soil_texture="red loam", root_depth_m=1.0, depletion_fraction_p=0.5
+        crop="mango", location="Nuzvid", soil_texture="red loam", root_depth_m=1.0, depletion_fraction_p=0.5,
+        history_days=30,
     )
     assert env.data["parameters"]["root_depth_basis"] == "given by caller"
     assert any("heuristic" in w for w in env.warnings)  # 'red loam' is not a Table 19 class
     assert any("Kc for Mango" in w for w in env.warnings)
-    paddy = await get_soil_water_balance(crop="paddy", location="Nuzvid", soil_texture="clay")
+    paddy = await get_soil_water_balance(crop="paddy", location="Nuzvid", soil_texture="clay", history_days=30)
     assert any("ponded" in w for w in paddy.warnings)
 
 
