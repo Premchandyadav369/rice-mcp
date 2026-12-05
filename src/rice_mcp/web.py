@@ -6,8 +6,8 @@ import argparse
 from typing import Any
 
 import uvicorn
-from fastapi import FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi.responses import HTMLResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
 from agribench.runner import run_benchmark
@@ -33,15 +33,12 @@ from agridatakit import (
     transcribe_farmer_voice,
 )
 from agridatakit.config import get_settings
-from rice_mcp.farmer_pwa import FARMER_PWA_HTML, PWA_MANIFEST, SERVICE_WORKER_JS
+from agridatakit.connectors.groq_ai import LANGUAGE_NAMES, whisper_language_code
 from rice_mcp.ops import METRICS, ProductionOpsMiddleware
 from rice_mcp.plugins import include_router_plugins
-from rice_mcp.whatsapp import handle_whatsapp_message, render_twiml_response
+from rice_mcp.security import require_admin_if_configured
 
-
-class WhatsAppSimulateRequest(BaseModel):
-    phone: str = "+919876543210"
-    message: str
+MAX_VOICE_UPLOAD_BYTES = 10 * 1024 * 1024
 
 
 class AskRequest(BaseModel):
@@ -127,7 +124,7 @@ class AdvisoryRequest(BaseModel):
     farm_id: str = "AP-FARM-001"
 
 
-STUDIO_HTML = """<!doctype html>
+STUDIO_HTML = r"""<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
@@ -250,6 +247,7 @@ STUDIO_HTML = """<!doctype html>
         <a class="pill" href="/farmer" style="background:#fff;color:#123c24;font-weight:700;">📱 Open Village Farmer PWA</a>
         <a class="pill" href="/docs" target="_blank">REST OpenAPI /docs</a>
         <a class="pill" href="/metrics" target="_blank">/metrics</a>
+        <span class="pill" title="See docs/SECURITY.md">Pilot prototype · supervised use only</span>
       </div>
     </div>
   </header>
@@ -393,13 +391,15 @@ STUDIO_HTML = """<!doctype html>
         <!-- WHATSAPP VILLAGE BOT SIMULATOR -->
         <div class="panel hidden" id="panel-whatsapp">
           <h2>WhatsApp Village Bot Simulator</h2>
-          <p style="font-size:0.82rem;color:var(--muted);margin-top:0;">Tests the live production WhatsApp webhook logic (<code>/webhook/whatsapp/twilio</code> &amp; <code>/webhook/whatsapp/meta</code>) with persistent Farm Digital Twins.</p>
+          <p style="font-size:0.82rem;color:var(--muted);margin-top:0;">Runs the same bot logic as the WhatsApp webhooks (<code>/webhook/whatsapp/twilio</code>, <code>/webhook/whatsapp/meta</code>) without sending a message. It can act as any phone number, so it needs the admin token.</p>
           <div class="presets">
             <button class="preset-chip" onclick="presetWA('REGISTER Ravi, Nuzvid, mango, 3')">1. Register Farm</button>
             <button class="preset-chip" onclick="presetWA('STATUS')">2. Get Status</button>
             <button class="preset-chip" onclick="presetWA('WATER 12mm')">3. Log Water 12mm</button>
             <button class="preset-chip" onclick="presetWA('STATUS')">4. Re-Check Closed Loop</button>
           </div>
+          <label>Admin token (RICE_API_AUTH_TOKEN; kept for this browser tab only)</label>
+          <input id="admin-token" type="password" autocomplete="off" placeholder="required for the simulator" />
           <label>Simulated Farmer Phone (stored only as SHA-256 hash)</label>
           <input id="wa-phone" value="+919876543210" />
           <label>Inbound WhatsApp Message</label>
@@ -476,6 +476,25 @@ STUDIO_HTML = """<!doctype html>
       runPostHarvest();
     }
 
+    // Every string in a server response is HTML-escaped once, on receipt (escDeep), so the
+    // `${...}` templates below cannot inject markup from server or LLM text.
+    const ESC_MAP = {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;','`':'&#96;'};
+    function esc(v) { return String(v === null || v === undefined ? '' : v).replace(/[&<>"'`]/g, c => ESC_MAP[c]); }
+    function escDeep(v) {
+      if (typeof v === 'string') return esc(v);
+      if (Array.isArray(v)) return v.map(escDeep);
+      if (v && typeof v === 'object') { const o = {}; Object.keys(v).forEach(k => { o[esc(k)] = escDeep(v[k]); }); return o; }
+      return v;
+    }
+    async function safeJson(res) { return escDeep(await res.json()); }
+    function safeUrl(u) { return /^https?:[/][/]/i.test(String(u || '')) ? u : '#'; }
+    function adminHeaders(extra) {
+      const h = Object.assign({}, extra || {});
+      const t = (document.getElementById('admin-token') || {}).value || sessionStorage.getItem('rice_admin_token') || '';
+      if (t) { sessionStorage.setItem('rice_admin_token', t); h['Authorization'] = 'Bearer ' + t; }
+      return h;
+    }
+
     function setLoading(msg) {
       document.getElementById('output-body').innerHTML = `<p style="color:var(--muted);">${msg}...</p>`;
     }
@@ -509,7 +528,7 @@ STUDIO_HTML = """<!doctype html>
           irrigation_method: document.getElementById('adv-method').value
         })
       });
-      const env = await res.json();
+      const env = await safeJson(res);
       if (!res.ok) { document.getElementById('output-body').innerHTML = `<div class="alert-box">${env.detail}</div>`; return; }
       const d = env.data; const prov = renderProvenance(env);
       document.getElementById('output-body').innerHTML = `
@@ -548,7 +567,7 @@ STUDIO_HTML = """<!doctype html>
           cold_chain: document.getElementById('ph-cold').value === 'true'
         })
       });
-      const env = await res.json();
+      const env = await safeJson(res);
       if (!res.ok) { document.getElementById('output-body').innerHTML = `<div class="alert-box">${env.detail}</div>`; return; }
       const d = env.data; const prov = renderProvenance(env);
       document.getElementById('output-body').innerHTML = `
@@ -604,7 +623,7 @@ STUDIO_HTML = """<!doctype html>
           })
         })
       ]);
-      const sEnv = await sRes.json(); const fEnv = await fRes.json();
+      const sEnv = await safeJson(sRes); const fEnv = await safeJson(fRes);
       if (!sRes.ok || !fRes.ok) { document.getElementById('output-body').innerHTML = `<div class="alert-box">${sEnv.detail || fEnv.detail}</div>`; return; }
       const prov = renderProvenance(fEnv);
       document.getElementById('output-body').innerHTML = `
@@ -642,7 +661,7 @@ STUDIO_HTML = """<!doctype html>
           top_k: 6
         })
       });
-      const env = await res.json();
+      const env = await safeJson(res);
       if (!res.ok) { document.getElementById('output-body').innerHTML = `<div class="alert-box">${env.detail}</div>`; return; }
       const prov = renderProvenance(env);
       document.getElementById('output-body').innerHTML = `
@@ -667,14 +686,14 @@ STUDIO_HTML = """<!doctype html>
       const q = encodeURIComponent(document.getElementById('sch-q').value);
       const ac = encodeURIComponent(document.getElementById('sch-acres').value);
       const res = await fetch(`/api/schemes?state=${st}&query=${q}&farmer_land_acres=${ac}`);
-      const env = await res.json();
+      const env = await safeJson(res);
       const prov = renderProvenance(env);
       document.getElementById('output-body').innerHTML = `
         ${prov.top}
         <table>
           <thead><tr><th>Scheme</th><th>Level</th><th>Category</th><th>Benefit</th></tr></thead>
           <tbody>${env.data.schemes.map(s => `<tr>
-            <td><a href="${s.official_url}" target="_blank"><strong>${s.name}</strong></a></td>
+            <td><a href="${safeUrl(s.official_url)}" target="_blank" rel="noopener noreferrer"><strong>${s.name}</strong></a></td>
             <td>${s.level}</td>
             <td>${s.category}</td>
             <td>${s.benefit_summary}</td>
@@ -687,7 +706,7 @@ STUDIO_HTML = """<!doctype html>
     async function runBench() {
       setLoading('Executing all 25 AgriBench scientific evaluation cases');
       const res = await fetch('/api/agribench/run');
-      const r = await res.json();
+      const r = await safeJson(res);
       document.getElementById('output-body').innerHTML = `
         <div class="kpi-grid">
           <div class="kpi"><div class="label">Benchmark</div><div class="val">${r.benchmark_version}</div></div>
@@ -725,7 +744,7 @@ STUDIO_HTML = """<!doctype html>
           language: document.getElementById('ask-lang').value
         })
       });
-      const env = await res.json();
+      const env = await safeJson(res);
       if (!res.ok) { document.getElementById('output-body').innerHTML = `<div class="alert-box">${env.detail}</div>`; return; }
       const d = env.data; const prov = renderProvenance(env);
       const vFacts = (d.verified_facts || []).map(f => `<div class="alert-box" style="background:var(--accent-soft);border-color:#86efac;color:var(--ink);"><strong>✅ ${f.metric}:</strong> ${f.value}</div>`).join('');
@@ -744,10 +763,11 @@ STUDIO_HTML = """<!doctype html>
     async function runWA() {
       setLoading('Processing inbound WhatsApp village farmer message');
       const res = await fetch('/api/whatsapp/simulate', {
-        method: 'POST', headers: {'Content-Type': 'application/json'},
+        method: 'POST', headers: adminHeaders({'Content-Type': 'application/json'}),
         body: JSON.stringify({ phone: document.getElementById('wa-phone').value, message: document.getElementById('wa-msg').value })
       });
-      const data = await res.json();
+      const data = await safeJson(res);
+      if (!res.ok) { document.getElementById('output-body').innerHTML = `<div class="alert-box">${data.detail}</div>`; return; }
       document.getElementById('output-body').innerHTML = `
         <div class="provenance-bar"><span class="badge badge-high">${data.intent}</span><strong>WhatsApp Village Engine</strong><span>Farm ID: <code>${data.farm_id || 'none'}</code></span></div>
         <div style="white-space:pre-wrap;font-size:0.95rem;line-height:1.55;padding:14px;background:#e7fce8;border:1px solid #bbf7d0;border-radius:14px;max-width:520px;">${(data.reply||'').replace(/</g,'&lt;')}</div>
@@ -762,9 +782,9 @@ STUDIO_HTML = """<!doctype html>
       fd.append('audio', f);
       fd.append('language', document.getElementById('ask-lang').value);
       const res = await fetch('/api/voice/ask', { method: 'POST', body: fd });
-      const data = await res.json();
+      const data = await safeJson(res);
       if (!res.ok) { document.getElementById('output-body').innerHTML = `<div class="alert-box">${data.detail}</div>`; return; }
-      document.getElementById('ask-q').value = data.transcript.text;
+      { const ta = document.createElement('textarea'); ta.innerHTML = data.transcript.text; document.getElementById('ask-q').value = ta.value; }
       const env = data.advisory; const d = env.data; const prov = renderProvenance(env);
       document.getElementById('output-body').innerHTML = `
         ${prov.top}
@@ -784,7 +804,7 @@ STUDIO_HTML = """<!doctype html>
           language: document.getElementById('doc-lang').value
         })
       });
-      const env = await res.json();
+      const env = await safeJson(res);
       if (!res.ok) { document.getElementById('output-body').innerHTML = `<div class="alert-box">${env.detail}</div>`; return; }
       const d = env.data; const prov = renderProvenance(env);
       document.getElementById('output-body').innerHTML = `
@@ -805,7 +825,7 @@ STUDIO_HTML = """<!doctype html>
       setLoading('Fetching live OpenWeatherMap wind, humidity, temperature & AQI');
       const loc = encodeURIComponent(document.getElementById('spray-loc').value);
       const res = await fetch(`/api/spray?location=${loc}`);
-      const env = await res.json();
+      const env = await safeJson(res);
       if (!res.ok) { document.getElementById('output-body').innerHTML = `<div class="alert-box">${env.detail}</div>`; return; }
       const d = env.data; const prov = renderProvenance(env);
       document.getElementById('output-body').innerHTML = `
@@ -837,9 +857,9 @@ def create_web_app() -> FastAPI:
         title="RICE Open Agriculture Intelligence Platform",
         version="1.0.0",
         description=(
-            "Production-grade, evidence-first agricultural intelligence platform for smallholder farmers, "
-            "FPOs, agronomists, and AI agents (RICE MCP 20 tools + Persistent Farm Digital Twins + "
-            "WhatsApp Village Bot + Offline Farmer PWA + AgriBench)."
+            "Evidence-first agricultural intelligence for smallholder farmers, FPOs, agronomists and "
+            "AI agents. Pilot prototype: use under supervision. Farm routes need the farm's access "
+            "token or the admin token (docs/SECURITY.md)."
         ),
     )
     app.add_middleware(ProductionOpsMiddleware)
@@ -848,20 +868,13 @@ def create_web_app() -> FastAPI:
     async def index() -> str:
         return STUDIO_HTML
 
-    @app.get("/farmer", response_class=HTMLResponse, include_in_schema=False)
-    async def farmer_pwa() -> str:
-        return FARMER_PWA_HTML
-
-    @app.get("/manifest.json", include_in_schema=False)
-    async def pwa_manifest() -> JSONResponse:
-        return JSONResponse(PWA_MANIFEST)
-
-    @app.get("/sw.js", include_in_schema=False)
-    async def pwa_sw() -> Response:
-        return Response(content=SERVICE_WORKER_JS, media_type="application/javascript")
-
-    @app.get("/metrics", response_class=PlainTextResponse)
+    @app.get(
+        "/metrics",
+        response_class=PlainTextResponse,
+        dependencies=[Depends(require_admin_if_configured)],
+    )
     async def prometheus_metrics() -> str:
+        """Prometheus metrics. Needs the admin token when RICE_API_AUTH_TOKEN is set."""
         return METRICS.render_prometheus()
 
     @app.get("/health")
@@ -875,8 +888,11 @@ def create_web_app() -> FastAPI:
             "openweather_configured": bool(settings.openweather_api_key),
             "groq_configured": bool(settings.groq_api_key),
             "groq_model": settings.groq_model,
-            "auth_enforced_on_farm_writes": bool(settings.api_auth_token),
+            "admin_token_configured": bool(settings.api_auth_token),
+            "farm_access": "per-farm token or admin token",
             "rate_limit_per_min": settings.rate_limit_per_min,
+            "llm_rate_limit_per_min": settings.llm_rate_limit_per_min,
+            "router_plugins": list(getattr(app.state, "router_plugins", [])),
             "store_stats": get_farm_store().stats(),
         }
 
@@ -1053,16 +1069,26 @@ def create_web_app() -> FastAPI:
         audio: UploadFile = File(...),
         language: str = Form("auto"),
     ) -> dict[str, Any]:
+        """Voice question: Whisper transcript, then the copilot.
+
+        `language` is an ISO code (`te`, `hi`, `en`), a language name, or `auto`.
+        Whisper receives the ISO code; the copilot is told the language name.
+        """
         try:
-            raw_bytes = await audio.read()
+            raw_bytes = await audio.read(MAX_VOICE_UPLOAD_BYTES + 1)
+            if len(raw_bytes) > MAX_VOICE_UPLOAD_BYTES:
+                raise HTTPException(status_code=413, detail="Audio clip is too large (limit 10 MB).")
+            code = whisper_language_code(language)
             transcript = await transcribe_farmer_voice(
                 audio_bytes=raw_bytes,
                 filename=audio.filename or "voice.webm",
-                language=None if language == "auto" else language,
+                language=code,
             )
+            if not transcript["text"]:
+                raise HTTPException(status_code=422, detail="No speech was recognised in the audio clip.")
             advisory_env = await ask_rice_agent(
                 question=transcript["text"],
-                language=language,
+                language=LANGUAGE_NAMES.get(code, "auto") if code else "auto",
             )
             return {
                 "transcript": transcript,
@@ -1070,43 +1096,6 @@ def create_web_app() -> FastAPI:
             }
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-    # --- WHATSAPP BUSINESS & VILLAGE BOT WEBHOOKS ---
-
-    @app.post("/api/whatsapp/simulate")
-    async def api_whatsapp_simulate(req: WhatsAppSimulateRequest) -> dict[str, Any]:
-        return await handle_whatsapp_message(sender_phone=req.phone, body=req.message)
-
-    @app.post("/webhook/whatsapp/twilio")
-    async def webhook_twilio_whatsapp(
-        From: str = Form(default=""),
-        Body: str = Form(default=""),
-    ) -> Response:
-        res = await handle_whatsapp_message(sender_phone=From, body=Body)
-        return Response(content=render_twiml_response(res["reply"]), media_type="application/xml")
-
-    @app.get("/webhook/whatsapp/meta")
-    async def webhook_meta_verify(
-        hub_mode: str = Query(default="", alias="hub.mode"),
-        hub_verify_token: str = Query(default="", alias="hub.verify_token"),
-        hub_challenge: str = Query(default="", alias="hub.challenge"),
-    ) -> PlainTextResponse:
-        if hub_mode == "subscribe" and hub_verify_token == get_settings().whatsapp_verify_token:
-            return PlainTextResponse(hub_challenge)
-        raise HTTPException(status_code=403, detail="WhatsApp verification token mismatch.")
-
-    @app.post("/webhook/whatsapp/meta")
-    async def webhook_meta_inbound(request: Request) -> dict[str, Any]:
-        payload = await request.json()
-        replies: list[dict[str, Any]] = []
-        for entry in payload.get("entry") or []:
-            for change in entry.get("changes") or []:
-                for msg in (change.get("value") or {}).get("messages") or []:
-                    sender = str(msg.get("from") or "unknown")
-                    text_body = (msg.get("text") or {}).get("body", "")
-                    if text_body:
-                        replies.append(await handle_whatsapp_message(sender_phone=sender, body=text_body))
-        return {"status": "ok", "processed": len(replies), "replies": replies}
 
     @app.get("/api/agribench/run")
     async def api_agribench(category: str | None = None) -> dict[str, Any]:
@@ -1127,7 +1116,9 @@ def main() -> None:
     parser.add_argument("--host", default=settings.web_host)
     parser.add_argument("--port", type=int, default=settings.web_port)
     args = parser.parse_args()
-    uvicorn.run("rice_mcp.web:app", host=args.host, port=args.port, reload=False)
+    # proxy_headers=False: X-Forwarded-For is handled in rice_mcp.ops.client_ip, and only for the
+    # number of proxies named by RICE_TRUSTED_PROXY_COUNT.
+    uvicorn.run("rice_mcp.web:app", host=args.host, port=args.port, reload=False, proxy_headers=False)
 
 
 if __name__ == "__main__":

@@ -10,10 +10,21 @@ Supports:
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
 import html
+import logging
 import re
+import threading
+import time
+from collections import OrderedDict
+from collections.abc import Mapping
 from typing import Any
 
+import httpx
+
+from agridatakit.config import get_settings
 from agridatakit.connectors.groq_ai import ask_rice_agent
 from agridatakit.guardrails import scan_chemical_safety
 from agridatakit.intelligence.farm_twin import (
@@ -21,7 +32,23 @@ from agridatakit.intelligence.farm_twin import (
     log_farm_activity,
     register_farm_twin,
 )
-from agridatakit.storage import FarmTwinStore, get_farm_store
+from agridatakit.storage import FarmTwinStore, get_farm_store, hash_phone
+from rice_mcp.ops import SlidingWindowRateLimiter
+
+logger = logging.getLogger("rice_mcp.whatsapp")
+
+TWILIO_API_BASE = "https://api.twilio.com/2010-04-01"
+META_GRAPH_BASE = "https://graph.facebook.com"
+TWILIO_BODY_LIMIT = 1600  # Twilio rejects longer WhatsApp bodies
+META_BODY_LIMIT = 4096
+
+# Free-text questions go to the LLM and cost money: limit them per sender.
+WHATSAPP_LLM_LIMITER = SlidingWindowRateLimiter()
+
+SLOW_REPLY_FALLBACK = (
+    "⏳ Your question is taking longer than WhatsApp allows, so no answer could be sent. "
+    "Please ask again in fewer words, or send `STATUS` for today's farm brief."
+)
 
 
 def _detect_lang(text: str) -> str:
@@ -179,6 +206,14 @@ async def handle_whatsapp_message(
             f"stage={farm.growth_stage}, method={farm.irrigation_method}] Farmer asks: {text}"
         )
     safety_warns = scan_chemical_safety(text)
+    sender_key = hash_phone(sender_phone) or "unknown"
+    allowed, _retry = WHATSAPP_LLM_LIMITER.allow(sender_key, get_settings().llm_rate_limit_per_min)
+    if not allowed:
+        return {
+            "reply": "⏳ Too many questions in a short time. Please wait a minute, or send `STATUS` for today's farm brief.",
+            "intent": "copilot_rate_limited",
+            "farm_id": farm.farm_id if farm else None,
+        }
     try:
         ans = await ask_rice_agent(question=enriched_q, language="auto")
         facts_lines = []
@@ -214,3 +249,141 @@ def render_twiml_response(message_text: str) -> str:
     """Render valid Twilio WhatsApp/SMS TwiML XML response."""
     escaped = html.escape(message_text)
     return f'<?xml version="1.0" encoding="UTF-8"?><Response><Message>{escaped}</Message></Response>'
+
+
+EMPTY_TWIML = '<?xml version="1.0" encoding="UTF-8"?><Response></Response>'
+
+
+# ---------------------------------------------------------------------------
+# Webhook authenticity
+# ---------------------------------------------------------------------------
+
+
+def twilio_signature(auth_token: str, url: str, params: Mapping[str, str]) -> str:
+    """Twilio request signature: base64(HMAC-SHA1(auth_token, url + sorted(key + value)))."""
+    payload = url + "".join(f"{key}{params[key]}" for key in sorted(params))
+    digest = hmac.new(auth_token.encode(), payload.encode("utf-8"), hashlib.sha1).digest()
+    return base64.b64encode(digest).decode()
+
+
+def verify_twilio_signature(
+    auth_token: str, url: str, params: Mapping[str, str], signature: str | None
+) -> bool:
+    if not signature:
+        return False
+    return hmac.compare_digest(twilio_signature(auth_token, url, params), signature.strip())
+
+
+def meta_signature(app_secret: str, raw_body: bytes) -> str:
+    """Meta webhook signature header value: 'sha256=' + hex(HMAC-SHA256(app_secret, raw body))."""
+    return "sha256=" + hmac.new(app_secret.encode(), raw_body, hashlib.sha256).hexdigest()
+
+
+def verify_meta_signature(app_secret: str, raw_body: bytes, signature_header: str | None) -> bool:
+    if not signature_header:
+        return False
+    return hmac.compare_digest(meta_signature(app_secret, raw_body), signature_header.strip())
+
+
+class SeenMessageIds:
+    """Remember recent inbound message IDs so provider retries are not processed twice.
+
+    In memory only: bounded size, entries expire after `ttl_seconds`. Not shared between
+    worker processes and lost on restart (a retry right after a restart would be processed again).
+    """
+
+    def __init__(self, max_size: int = 20_000, ttl_seconds: float = 24 * 3600) -> None:
+        self.max_size = max_size
+        self.ttl_seconds = ttl_seconds
+        self._lock = threading.Lock()
+        self._seen: OrderedDict[str, float] = OrderedDict()
+
+    def first_time(self, message_id: str | None) -> bool:
+        """True the first time an ID is seen (and records it); False for a repeat."""
+        if not message_id:
+            return True
+        now = time.monotonic()
+        with self._lock:
+            seen_at = self._seen.get(message_id)
+            if seen_at is not None and now - seen_at < self.ttl_seconds:
+                return False
+            self._seen[message_id] = now
+            self._seen.move_to_end(message_id)
+            while len(self._seen) > self.max_size:
+                self._seen.popitem(last=False)
+            return True
+
+    def clear(self) -> None:
+        with self._lock:
+            self._seen.clear()
+
+
+SEEN_MESSAGE_IDS = SeenMessageIds()
+
+
+# ---------------------------------------------------------------------------
+# Outbound replies
+# ---------------------------------------------------------------------------
+
+
+def _clip(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
+async def send_meta_text(
+    to: str,
+    body: str,
+    phone_number_id: str | None = None,
+    client: httpx.AsyncClient | None = None,
+) -> dict[str, Any]:
+    """Send a WhatsApp text through the Meta Cloud (Graph) API. Raises on HTTP errors."""
+    settings = get_settings()
+    number_id = settings.meta_phone_number_id or phone_number_id
+    if not settings.meta_whatsapp_token or not number_id:
+        raise ValueError("META_WHATSAPP_TOKEN and META_PHONE_NUMBER_ID must be set to send WhatsApp replies.")
+    url = f"{META_GRAPH_BASE}/{settings.meta_graph_api_version}/{number_id}/messages"
+    owns = client is None
+    http = client or httpx.AsyncClient(timeout=settings.http_timeout_seconds)
+    try:
+        resp = await http.post(
+            url,
+            headers={"Authorization": f"Bearer {settings.meta_whatsapp_token}"},
+            json={
+                "messaging_product": "whatsapp",
+                "recipient_type": "individual",
+                "to": to,
+                "type": "text",
+                "text": {"preview_url": False, "body": _clip(body, META_BODY_LIMIT)},
+            },
+        )
+        resp.raise_for_status()
+        return resp.json()
+    finally:
+        if owns:
+            await http.aclose()
+
+
+async def send_twilio_message(
+    to: str,
+    from_: str,
+    body: str,
+    client: httpx.AsyncClient | None = None,
+) -> dict[str, Any]:
+    """Send a WhatsApp message through the Twilio REST API. Raises on HTTP errors."""
+    settings = get_settings()
+    if not settings.twilio_account_sid or not settings.twilio_auth_token:
+        raise ValueError("TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN must be set to send through Twilio.")
+    url = f"{TWILIO_API_BASE}/Accounts/{settings.twilio_account_sid}/Messages.json"
+    owns = client is None
+    http = client or httpx.AsyncClient(timeout=settings.http_timeout_seconds)
+    try:
+        resp = await http.post(
+            url,
+            auth=(settings.twilio_account_sid, settings.twilio_auth_token),
+            data={"To": to, "From": from_, "Body": _clip(body, TWILIO_BODY_LIMIT)},
+        )
+        resp.raise_for_status()
+        return resp.json()
+    finally:
+        if owns:
+            await http.aclose()

@@ -32,8 +32,15 @@ from agridatakit.intelligence.fertilizer import calculate_fertilizer
 from agridatakit.intelligence.irrigation import get_irrigation_advice
 from agridatakit.intelligence.schemes import find_schemes
 from agridatakit.intelligence.soil import analyze_soil
-from rice_mcp.envelopes import error_envelope
+from rice_mcp.envelopes import error_envelope, scrub_secrets
 from rice_mcp.plugins import McpContext, register_mcp_plugins, set_mcp_context
+
+
+class RiceFastMCP(FastMCP):
+    """FastMCP whose tool results are scrubbed of configured secrets before they leave."""
+
+    async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
+        return scrub_secrets(await super().call_tool(name, arguments))
 
 
 def create_mcp_server(host: str = "0.0.0.0", port: int = 8000, transport: str = "stdio") -> FastMCP:
@@ -43,7 +50,7 @@ def create_mcp_server(host: str = "0.0.0.0", port: int = 8000, transport: str = 
     operator), over HTTP transports only when `RICE_MCP_HTTP_FARM_TOOLS=1` (see docs/SECURITY.md).
     """
     settings = get_settings()
-    mcp = FastMCP(
+    mcp = RiceFastMCP(
         name="RICE MCP — Agricultural Intelligence",
         instructions=(
             "You are connected to RICE MCP, an evidence-first open-source agricultural intelligence "

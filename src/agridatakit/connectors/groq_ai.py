@@ -513,13 +513,38 @@ async def diagnose_crop_symptoms(
     )
 
 
+WHISPER_LANGUAGE_CODES = {
+    "te": "te", "tel": "te", "telugu": "te", "తెలుగు": "te",
+    "hi": "hi", "hin": "hi", "hindi": "hi", "हिन्दी": "hi", "हिंदी": "hi",
+    "en": "en", "eng": "en", "english": "en",
+}
+LANGUAGE_NAMES = {"te": "Telugu", "hi": "Hindi", "en": "English"}
+
+
+def whisper_language_code(language: str | None) -> str | None:
+    """Map 'Telugu' / 'te' / 'te-IN' / 'हिन्दी' to the ISO-639-1 code Whisper expects.
+
+    Returns None for 'auto', empty or unknown values, which lets Whisper detect the language.
+    (Whisper rejects language names such as "Telugu"; it needs "te".)
+    """
+    if not language:
+        return None
+    key = language.strip().lower()
+    if key in WHISPER_LANGUAGE_CODES:
+        return WHISPER_LANGUAGE_CODES[key]
+    return WHISPER_LANGUAGE_CODES.get(key.split("-")[0].split("_")[0])
+
+
 async def transcribe_farmer_voice(
     audio_bytes: bytes,
     filename: str = "voice.webm",
     language: str | None = None,
     client: httpx.AsyncClient | None = None,
 ) -> dict[str, Any]:
-    """Transcribe Telugu, Hindi, or English farmer voice queries via Groq Whisper."""
+    """Transcribe Telugu, Hindi, or English farmer voice queries via Groq Whisper.
+
+    `language` may be an ISO code ('te', 'hi', 'en'), a name ('Telugu') or 'auto'/None.
+    """
     settings = get_settings()
     if not settings.groq_api_key:
         raise ValueError("GROQ_API_KEY is not configured. Add it to .env to enable Whisper voice input.")
@@ -529,8 +554,9 @@ async def transcribe_farmer_voice(
     owns = client is None
     http = client or httpx.AsyncClient(timeout=30.0)
     data: dict[str, str] = {"model": settings.groq_whisper_model, "response_format": "verbose_json"}
-    if language and language != "auto":
-        data["language"] = language
+    language_code = whisper_language_code(language)
+    if language_code:
+        data["language"] = language_code
     try:
         resp = await http.post(
             GROQ_AUDIO_URL,
@@ -542,7 +568,8 @@ async def transcribe_farmer_voice(
         out = resp.json()
         return {
             "text": (out.get("text") or "").strip(),
-            "language": out.get("language") or language or "unknown",
+            "language": out.get("language") or language_code or "unknown",
+            "language_hint_sent": language_code,
             "duration_s": out.get("duration"),
             "model": settings.groq_whisper_model,
         }

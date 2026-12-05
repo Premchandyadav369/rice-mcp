@@ -18,6 +18,10 @@ def isolated_client(tmp_path, monkeypatch):
     monkeypatch.setenv("RICE_FARM_DB_PATH", str(tmp_path / "farms.db"))
     monkeypatch.setenv("RICE_CACHE_DB_PATH", str(tmp_path / "cache.db"))
     monkeypatch.delenv("RICE_API_AUTH_TOKEN", raising=False)
+    # Webhooks refuse unsigned requests by default; these legacy tests exercise the bot logic
+    # only (signature checks are covered in tests/test_foundation_whatsapp.py).
+    monkeypatch.setenv("RICE_WHATSAPP_ALLOW_UNSIGNED", "1")
+    monkeypatch.setenv("WHATSAPP_VERIFY_TOKEN", "rice-verify-token")
     from agridatakit import cache, storage
     from agridatakit.config import get_settings
 
@@ -84,13 +88,15 @@ def test_farm_twin_closed_loop_irrigation_and_export(isolated_client):
     # 1. Register farm
     r_reg = isolated_client.post(
         "/api/farms",
-        json={"farmer_name": "Ravi", "village": "Nuzvid", "crop": "mango", "area_acres": 2.0, "phone": "+919876543210"},
+        json={"farmer_name": "Ravi", "village": "Nuzvid", "crop": "mango", "area_acres": 2.0},
     )
     assert r_reg.status_code == 200
     fid = r_reg.json()["data"]["farm_id"]
+    # Farm routes now need the per-farm token returned once at creation.
+    auth = {"Authorization": f"Bearer {r_reg.json()['access_token']}"}
 
     # 2. Check initial closed-loop status (16.2 mm net needed)
-    r_st1 = isolated_client.get(f"/api/farms/{fid}/status")
+    r_st1 = isolated_client.get(f"/api/farms/{fid}/status", headers=auth)
     assert r_st1.status_code == 200
     cl1 = r_st1.json()["data"]["closed_loop_irrigation"]
     assert cl1["raw_3d_net_deficit_mm"] == pytest.approx(16.2, abs=0.1)
@@ -99,11 +105,12 @@ def test_farm_twin_closed_loop_irrigation_and_export(isolated_client):
     # 3. Farmer logs 14 mm irrigation -> adjusted demand drops to ~2.2 mm -> Hold Irrigation!
     r_ev = isolated_client.post(
         f"/api/farms/{fid}/events",
+        headers=auth,
         json={"event_type": "irrigation", "quantity": 14.0, "unit": "mm", "notes": "Drip run 3h"},
     )
     assert r_ev.status_code == 200
 
-    r_st2 = isolated_client.get(f"/api/farms/{fid}/status")
+    r_st2 = isolated_client.get(f"/api/farms/{fid}/status", headers=auth)
     assert r_st2.status_code == 200
     cl2 = r_st2.json()["data"]["closed_loop_irrigation"]
     assert cl2["farmer_logged_last_48h_mm"] == pytest.approx(14.0, abs=0.05)
@@ -111,11 +118,11 @@ def test_farm_twin_closed_loop_irrigation_and_export(isolated_client):
     assert "Hold Irrigation" in cl2["adjusted_action"]
 
     # 4. Portable consent export + delete
-    r_exp = isolated_client.get(f"/api/farms/{fid}/export")
+    r_exp = isolated_client.get(f"/api/farms/{fid}/export", headers=auth)
     assert r_exp.status_code == 200
     assert len(r_exp.json()["events"]) == 1
 
-    r_del = isolated_client.delete(f"/api/farms/{fid}")
+    r_del = isolated_client.delete(f"/api/farms/{fid}", headers=auth)
     assert r_del.status_code == 200 and r_del.json()["deleted"] is True
 
 
@@ -153,11 +160,21 @@ def test_whatsapp_twilio_and_meta_webhooks(isolated_client):
             ]
         },
     )
+    # The Meta webhook now answers 200 at once and handles the message in a background task
+    # (the reply itself goes out through the Graph API; see tests/test_foundation_whatsapp.py).
     assert r_mi.status_code == 200
-    assert r_mi.json()["replies"][0]["intent"] == "water_logged"
+    assert r_mi.json()["accepted"] == 1
+    from agridatakit.storage import get_farm_store
+
+    farm = get_farm_store().get_farm_by_phone("919111122222")
+    assert farm is not None
+    assert get_farm_store().recent_irrigation_mm(farm.farm_id) == pytest.approx(10.0)
 
 
-def test_bearer_auth_guard_when_enabled(tmp_path, monkeypatch):
+def test_admin_token_does_not_block_farmer_self_registration(tmp_path, monkeypatch):
+    """Setting RICE_API_AUTH_TOKEN used to make POST /api/farms need the admin token, which
+    broke the farmer page. Now registration stays open (unless RICE_OPEN_FARM_REGISTRATION=0)
+    and the farm's own token guards its routes. Full coverage: tests/test_foundation_farm_auth.py."""
     monkeypatch.setenv("RICE_FARM_DB_PATH", str(tmp_path / "auth.db"))
     monkeypatch.setenv("RICE_API_AUTH_TOKEN", "super-secret-prod-token")
     from agridatakit import storage
@@ -168,17 +185,17 @@ def test_bearer_auth_guard_when_enabled(tmp_path, monkeypatch):
     RATE_LIMITER.reset()
     c = TestClient(create_web_app())
     try:
-        r_unauth = c.post(
+        r_new = c.post(
             "/api/farms",
             json={"farmer_name": "X", "village": "Nuzvid", "crop": "mango", "area_acres": 1.0},
         )
-        assert r_unauth.status_code == 401
-        r_ok = c.post(
-            "/api/farms",
-            headers={"Authorization": "Bearer super-secret-prod-token"},
-            json={"farmer_name": "X", "village": "Nuzvid", "crop": "mango", "area_acres": 1.0},
+        assert r_new.status_code == 200
+        fid = r_new.json()["data"]["farm_id"]
+        assert c.get(f"/api/farms/{fid}/export").status_code == 401
+        r_admin = c.get(
+            f"/api/farms/{fid}/export", headers={"Authorization": "Bearer super-secret-prod-token"}
         )
-        assert r_ok.status_code == 200
+        assert r_admin.status_code == 200
     finally:
         storage._STORE = None
         get_settings.cache_clear()

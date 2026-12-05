@@ -32,6 +32,10 @@ API_KEY_VARS = (
     "RICE_WHATSAPP_ALLOW_UNSIGNED",
     "RICE_MCP_HTTP_FARM_TOOLS",
     "RICE_TRUSTED_PROXY_COUNT",
+    "RICE_OPEN_FARM_REGISTRATION",
+    "RICE_RATE_LIMIT_PER_MIN",
+    "RICE_LLM_RATE_LIMIT_PER_MIN",
+    "WHATSAPP_VERIFY_TOKEN",
 )
 
 # Applied at import time, before any test module imports the app (which reads settings).
@@ -69,6 +73,12 @@ def _reset_app_state() -> None:
     get_settings.cache_clear()
     storage._STORE = None
     cache._GLOBAL_CACHE = None
+    from rice_mcp import ops, whatsapp
+
+    ops.RATE_LIMITER.reset()
+    ops.LLM_RATE_LIMITER.reset()
+    whatsapp.WHATSAPP_LLM_LIMITER.reset()
+    whatsapp.SEEN_MESSAGE_IDS.clear()
 
 
 @pytest.fixture(autouse=True)
@@ -84,6 +94,7 @@ def offline_unless_live(request: pytest.FixtureRequest, monkeypatch: pytest.Monk
         _reset_app_state()
         return
 
+    _reset_app_state()
     attempts: list[str] = []
 
     def guarded_connect(sock: socket.socket, address, *args, **kwargs):
@@ -114,3 +125,50 @@ def offline_unless_live(request: pytest.FixtureRequest, monkeypatch: pytest.Monk
             f"`live`): {sorted(set(attempts))}",
             pytrace=False,
         )
+
+
+@pytest.fixture()
+def make_client(tmp_path, monkeypatch: pytest.MonkeyPatch):
+    """Factory for a TestClient on a fresh app with its own DBs: `make_client(RICE_X="1", ...)`."""
+    from fastapi.testclient import TestClient
+
+    def _make(**env: str):
+        monkeypatch.setenv("RICE_FARM_DB_PATH", str(tmp_path / "farms.db"))
+        monkeypatch.setenv("RICE_CACHE_DB_PATH", str(tmp_path / "cache.db"))
+        for key, value in env.items():
+            monkeypatch.setenv(key, str(value))
+        _reset_app_state()
+        from rice_mcp.web import create_web_app
+
+        return TestClient(create_web_app())
+
+    yield _make
+    _reset_app_state()
+
+
+@pytest.fixture()
+def forecast_payload() -> dict:
+    """A small Open-Meteo forecast response (3-day ET0 = 18 mm) for respx mocks."""
+    return {
+        "latitude": 16.788,
+        "longitude": 80.846,
+        "timezone": "Asia/Kolkata",
+        "current": {
+            "time": "2026-04-10T10:00",
+            "temperature_2m": 33.0,
+            "relative_humidity_2m": 52.0,
+            "precipitation": 0.0,
+            "wind_speed_10m": 8.0,
+            "weather_code": 0,
+        },
+        "daily": {
+            "time": ["2026-04-10", "2026-04-11", "2026-04-12", "2026-04-13", "2026-04-14"],
+            "temperature_2m_max": [35.0] * 5,
+            "temperature_2m_min": [23.0] * 5,
+            "precipitation_sum": [0.0] * 5,
+            "et0_fao_evapotranspiration": [6.0] * 5,
+            "wind_speed_10m_max": [12.0] * 5,
+            "weather_code": [0] * 5,
+        },
+        "hourly": {"soil_moisture_0_to_1cm": [0.21]},
+    }

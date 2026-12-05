@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
+import secrets
 import sqlite3
 import threading
 import uuid
@@ -64,6 +66,11 @@ def hash_phone(phone: str | None) -> str | None:
     if not normalized:
         return None
     return hashlib.sha256(f"rice-farmer:{normalized}".encode()).hexdigest()[:24]
+
+
+def hash_access_token(token: str) -> str:
+    """SHA-256 hex of a per-farm access token. Only this hash is stored."""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
 def infer_growth_stage(crop_id: str, sowing_date_iso: str | None, fallback: str = "mid") -> str:
@@ -137,7 +144,8 @@ class FarmTwinStore:
                     preferred_language TEXT NOT NULL DEFAULT 'te',
                     consent_granted INTEGER NOT NULL DEFAULT 1,
                     created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL
+                    updated_at TEXT NOT NULL,
+                    access_token_hash TEXT
                 );
                 CREATE INDEX IF NOT EXISTS idx_farms_phone_hash ON farms(phone_hash);
                 CREATE INDEX IF NOT EXISTS idx_farms_state ON farms(state);
@@ -165,9 +173,16 @@ class FarmTwinStore:
                 );
                 """
             )
+            # Migration for databases created before per-farm access tokens existed.
+            # Existing farms get NULL (no token): only the admin token can reach them until
+            # an operator issues one with `issue_access_token`.
+            columns = {row["name"] for row in conn.execute("PRAGMA table_info(farms)")}
+            if "access_token_hash" not in columns:
+                conn.execute("ALTER TABLE farms ADD COLUMN access_token_hash TEXT")
 
     def _row_to_farm(self, row: sqlite3.Row) -> FarmTwinRecord:
         d = dict(row)
+        d.pop("access_token_hash", None)  # never part of the record that is returned or exported
         d["consent_granted"] = bool(d["consent_granted"])
         return FarmTwinRecord.model_validate(d)
 
@@ -242,13 +257,26 @@ class FarmTwinStore:
         with self._lock, self._connect() as conn:
             conn.execute(
                 """
-                INSERT OR REPLACE INTO farms (
+                INSERT INTO farms (
                     farm_id, farmer_name, phone_hash, village, district, state,
                     latitude, longitude, area_acres, crop_id, variety, sowing_date,
                     growth_stage, irrigation_method, soil_ph, soil_oc_pct,
                     soil_n_kg_ha, soil_p_kg_ha, soil_k_kg_ha, soil_texture,
                     preferred_language, consent_granted, created_at, updated_at
                 ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(farm_id) DO UPDATE SET
+                    farmer_name=excluded.farmer_name, phone_hash=excluded.phone_hash,
+                    village=excluded.village, district=excluded.district, state=excluded.state,
+                    latitude=excluded.latitude, longitude=excluded.longitude,
+                    area_acres=excluded.area_acres, crop_id=excluded.crop_id,
+                    variety=excluded.variety, sowing_date=excluded.sowing_date,
+                    growth_stage=excluded.growth_stage,
+                    irrigation_method=excluded.irrigation_method,
+                    soil_ph=excluded.soil_ph, soil_oc_pct=excluded.soil_oc_pct,
+                    soil_n_kg_ha=excluded.soil_n_kg_ha, soil_p_kg_ha=excluded.soil_p_kg_ha,
+                    soil_k_kg_ha=excluded.soil_k_kg_ha, soil_texture=excluded.soil_texture,
+                    preferred_language=excluded.preferred_language,
+                    consent_granted=excluded.consent_granted, updated_at=excluded.updated_at
                 """,
                 (
                     rec.farm_id,
@@ -283,6 +311,32 @@ class FarmTwinStore:
         with self._lock, self._connect() as conn:
             row = conn.execute("SELECT * FROM farms WHERE farm_id = ?", (farm_id,)).fetchone()
             return self._row_to_farm(row) if row else None
+
+    def issue_access_token(self, farm_id: str) -> str:
+        """Create (or rotate) the farm's access token. Returns the token once; stores its SHA-256."""
+        token = secrets.token_urlsafe(32)
+        with self._lock, self._connect() as conn:
+            cur = conn.execute(
+                "UPDATE farms SET access_token_hash = ? WHERE farm_id = ?",
+                (hash_access_token(token), farm_id),
+            )
+            if cur.rowcount == 0:
+                raise ValueError(f"Farm '{farm_id}' not found.")
+        return token
+
+    def verify_access_token(self, farm_id: str, token: str | None) -> bool:
+        """True only if the farm exists, has a token, and `token` matches it (constant time)."""
+        if not token:
+            return False
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                "SELECT access_token_hash FROM farms WHERE farm_id = ?", (farm_id,)
+            ).fetchone()
+        stored = row["access_token_hash"] if row else None
+        # Compare against a dummy when the farm is missing so timing does not reveal farm IDs.
+        expected = stored or "0" * 64
+        matches = hmac.compare_digest(hash_access_token(token), expected)
+        return bool(stored) and matches
 
     def get_farm_by_phone(self, phone: str) -> FarmTwinRecord | None:
         phash = hash_phone(phone)
