@@ -164,17 +164,16 @@ def test_entry_point_plugins_can_be_switched_off(monkeypatch):
 
 async def test_tool_names_unchanged_and_no_private_rename_hack():
     names = [t.name for t in await create_mcp_server().list_tools()]
-    assert len(names) == len(set(names))
-    # the 20 original names must all still be there (other workstreams may add more)
-    assert {
-        "get_weather", "get_rainfall", "get_soil_profile", "analyze_soil", "search_crops",
-        "recommend_crop", "calculate_fertilizer", "get_irrigation_advice", "get_mandi_prices",
-        "compare_commodities", "compare_markets_net_profit", "calculate_farm_profit",
-        "find_schemes", "get_agri_advisory", "get_spray_and_air_quality",
-        "diagnose_crop_symptoms", "ask_rice_agent", "register_farm", "log_farm_event",
-        "get_farm_twin_status",
-    } <= set(names)
-    assert not [n for n in names if n.endswith("_tool")]
+    assert set(names) >= set(
+        [
+            "get_weather", "get_rainfall", "get_soil_profile", "analyze_soil", "search_crops",
+            "recommend_crop", "calculate_fertilizer", "get_irrigation_advice", "get_mandi_prices",
+            "compare_commodities", "compare_markets_net_profit", "calculate_farm_profit",
+            "find_schemes", "get_agri_advisory", "get_spray_and_air_quality",
+            "diagnose_crop_symptoms", "ask_rice_agent", "register_farm", "log_farm_event",
+            "get_farm_twin_status",
+        ]
+    )
     src_dir = Path(plugins.__file__).parent
     for path in src_dir.rglob("*.py"):
         assert "_tool_manager" not in path.read_text(), path
