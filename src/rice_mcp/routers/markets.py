@@ -1,14 +1,14 @@
 """Markets and post-harvest REST routes (`/api/markets/...`). See `docs/MARKETS.md`.
 
-All routes are read-only except posting and cancelling a shared load. There is no HTTP route that
-writes prices or directory entries: those are filled by `scripts/sync_mandi_prices.py`.
+All routes are read-only and open except posting and cancelling a shared load, which need a farm
+access token or the admin token (`docs/SECURITY.md`). There is no HTTP route that writes prices or directory entries: those are filled by `scripts/sync_mandi_prices.py`.
 """
 
 from __future__ import annotations
 
 from typing import Any, Literal
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from agridatakit.geo import resolve_location
@@ -25,6 +25,7 @@ from agridatakit.markets import (
     split_truck_cost,
     store_status,
 )
+from rice_mcp.security import require_any_farm_or_admin
 
 router = APIRouter(tags=["markets"])
 
@@ -163,9 +164,9 @@ class LoadRequest(BaseModel):
     share_contact: bool = False
 
 
-@router.post("/api/markets/loads")
+@router.post("/api/markets/loads", dependencies=[Depends(require_any_farm_or_admin)])
 async def api_post_load(req: LoadRequest) -> dict[str, Any]:
-    """Post a load to share a truck. The response's `owner_token` is shown once; keep it to cancel."""
+    """Post a load to share a truck (farm or admin token). `owner_token` is shown once; keep it to cancel."""
     try:
         origin = await resolve_location(req.origin, req.origin_latitude, req.origin_longitude)
         return post_load(
@@ -209,7 +210,7 @@ class CancelLoadRequest(BaseModel):
     owner_token: str
 
 
-@router.post("/api/markets/loads/{load_id}/cancel")
+@router.post("/api/markets/loads/{load_id}/cancel", dependencies=[Depends(require_any_farm_or_admin)])
 async def api_cancel_load(load_id: str, req: CancelLoadRequest) -> dict[str, Any]:
     if not cancel_load(load_id, req.owner_token):
         raise HTTPException(status_code=403, detail="Unknown load or wrong owner_token.")

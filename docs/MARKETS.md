@@ -212,9 +212,10 @@ MCP `post_shared_load`, `find_shared_loads` (stdio only by default, like the far
   quote only percentage shares are returned.
 - No payments, no booking, no transporter. Farmers contact each other and arrange the truck.
 - Privacy: a contact is stored only if given and shown to matching farmers only with
-  `share_contact: true`. Loads are deleted 30 days after their date. Posting is open to anyone and
-  is only protected by the global rate limit: before a public launch, put it behind the same farm
-  token as the farm routes (see `docs/SECURITY.md`), otherwise fake loads can be posted.
+  `share_contact: true`. Loads are deleted 30 days after their date. Posting and cancelling over
+  REST need a farm access token or the admin token (see `docs/SECURITY.md`); cancelling also needs
+  the load's `owner_token`. A load is not tied to the farm that posted it, and matches can be read
+  by anyone who knows a load ID.
 - Not done: matching by road distance or along a route, different spellings of the same market,
   truck capacity planning across more than one truck.
 

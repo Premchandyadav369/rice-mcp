@@ -10,6 +10,7 @@ The work here is a sub-millisecond SQLite lookup.
 
     @router.get("/api/farms/{farm_id}/thing", dependencies=[Depends(require_farm_access)])
     @router.get("/api/admin/thing", dependencies=[Depends(require_admin)])
+    @router.post("/api/shared/thing", dependencies=[Depends(require_any_farm_or_admin)])
 """
 
 from __future__ import annotations
@@ -73,5 +74,18 @@ async def require_farm_access(farm_id: str, request: Request) -> None:
         raise HTTPException(
             status_code=401,
             detail="This farm's access token (or the admin token) is required.",
+            headers=_BEARER,
+        )
+
+
+async def require_any_farm_or_admin(request: Request) -> None:
+    """Route with no farm ID in its path that only registered farmers may use (for example
+    posting a shared load): needs the access token of any farm, or the admin token."""
+    if is_admin(request):
+        return
+    if get_farm_store().farm_id_for_access_token(bearer_token(request)) is None:
+        raise HTTPException(
+            status_code=401,
+            detail="A farm access token (or the admin token) is required.",
             headers=_BEARER,
         )

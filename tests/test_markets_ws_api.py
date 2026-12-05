@@ -14,6 +14,7 @@ import respx
 from fastapi.testclient import TestClient
 from test_markets_ws_helpers import markets_env, store_series  # noqa: F401
 
+from agridatakit.config import get_settings
 from agridatakit.markets import get_road_route
 from agridatakit.markets.settings import OSRM_PUBLIC_DEMO_URL
 from rice_mcp.server import create_mcp_server
@@ -90,7 +91,11 @@ def test_route_and_routed_compare_routes(client):
     assert bad.status_code == 400
 
 
-def test_load_sharing_routes(client):
+def test_load_sharing_routes(markets_env, monkeypatch):  # noqa: F811
+    # Posting and cancelling need a farm or admin token (tests/test_final_fixes.py covers refusals).
+    monkeypatch.setenv("RICE_API_AUTH_TOKEN", "admin-secret-for-tests")
+    get_settings.cache_clear()
+    client = TestClient(create_web_app(), headers={"Authorization": "Bearer admin-secret-for-tests"})
     day = (date.today() + timedelta(days=2)).isoformat()
     a = client.post("/api/markets/loads", json={
         "origin": "Nuzvid", "destination_market": "Vijayawada", "ship_date": day, "quantity_qtl": 20, "commodity": "Mango"})

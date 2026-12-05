@@ -338,6 +338,16 @@ class FarmTwinStore:
         matches = hmac.compare_digest(hash_access_token(token), expected)
         return bool(stored) and matches
 
+    def farm_id_for_access_token(self, token: str | None) -> str | None:
+        """The farm this access token belongs to, or None. Looked up by the token's SHA-256."""
+        if not token:
+            return None
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                "SELECT farm_id FROM farms WHERE access_token_hash = ?", (hash_access_token(token),)
+            ).fetchone()
+        return row["farm_id"] if row else None
+
     def get_farm_by_phone(self, phone: str) -> FarmTwinRecord | None:
         phash = hash_phone(phone)
         if not phash:

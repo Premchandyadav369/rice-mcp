@@ -12,6 +12,7 @@ RICE is a pilot prototype. This page says who can do what, which checks exist, a
 | `POST /api/farms` (create) | anyone, unless `RICE_OPEN_FARM_REGISTRATION=0` (then admin) |
 | `POST /api/farms` with an existing `farm_id` (update) | that farm's token, or admin |
 | `GET /api/farms/{id}/status`, `/export`, `POST /api/farms/{id}/events`, `DELETE /api/farms/{id}` | that farm's token, or admin |
+| `POST /api/markets/loads`, `POST /api/markets/loads/{id}/cancel` (shared truck loads) | any farm's token, or admin |
 | `GET /api/farms` (list all farms) | admin only; **refused (403) if no admin token is configured** |
 | `POST /api/farms/{id}/token` (issue a new farm token) | admin only |
 | `POST /api/whatsapp/simulate` (acts as any phone number) | admin only |
