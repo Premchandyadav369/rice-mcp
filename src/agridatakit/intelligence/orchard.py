@@ -38,6 +38,17 @@ NHB_MANGO_APPLICATION = (
     "balance half is applied during the end of monsoon. Broadcast under the canopy leaving about "
     "50 cm from the tree trunk in old trees and mix into the top 15 cm of soil."
 )
+# ICAR Kharif Agro-Advisories for Farmers 2025, Andhra Pradesh chapter, printed pp. 13-14.
+ICAR_AP_MANGO_URL = (
+    "https://www.icar.org.in/sites/default/files/Circulars/"
+    "ICAR-En-Kharif-Agro-Advisories-for-Farmers-2025.pdf"
+)
+ICAR_AP_MANGO_ADULT = (
+    "Andhra Pradesh advisory for comparison: \"Fertilisers should be applied as per the leaf "
+    "analysis i.e. trees more than 10 years age and in full bearing should be applied with N P "
+    "and K @1 kg each (2.2 kg Urea, 1.6 kg MOP and 6 kg SSP) in basins 1.5 to 2 m distance from "
+    "the main trunk.\" This gives 1 kg P for old trees where the NHB table gives 500 g."
+)
 NHB_MANGO_MICRONUTRIENTS = (
     "The application of micronutrients is not recommended as a routine. Need based "
     "supplementation is essential when these become limiting; apply through foliar sprays."
@@ -178,6 +189,11 @@ def get_orchard_fertilizer(
             },
             "how_to_apply": NHB_MANGO_APPLICATION,
             "micronutrients": NHB_MANGO_MICRONUTRIENTS,
+            "andhra_pradesh_cross_reference": {
+                "text": ICAR_AP_MANGO_ADULT,
+                "source": "ICAR Kharif Agro-Advisories for Farmers 2025, Andhra Pradesh chapter, pp. 13-14",
+                "source_url": ICAR_AP_MANGO_URL,
+            },
             "table": {str(a): dict(zip(("fym_kg", "n_g", "p_g", "k_g"), v, strict=True)) for a, v in NHB_MANGO_PER_TREE.items()},
         }
         source, url = "National Horticulture Board: Mango - Fertilizer Requirements", NHB_MANGO_URL

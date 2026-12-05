@@ -117,13 +117,14 @@ CRIDA_SOWING_WINDOWS: dict[str, list[SowingWindow]] = {
     ],
 }
 
-# ICAR Kharif Agro-Advisories for Farmers 2025, Andhra Pradesh chapter (printed pages 8-10).
+# ICAR Kharif Agro-Advisories for Farmers 2025, Andhra Pradesh chapter (printed pages 8-11).
 ICAR_AP_STATE_WINDOWS: list[SowingWindow] = [
     SowingWindow(("maize",), "kharif", "rainfed", (6, 15), (7, 15), "In normal conditions, rainfed crop should be sown between June 15 and July 15.", "Maize"),
     SowingWindow(("groundnut",), "kharif", "rainfed", (7, 1), (8, 7), "The suitable time for sowing of rainfed groundnut is July to first week of August.", "Groundnut"),
     SowingWindow(("red_gram",), "kharif", "any", (6, 1), (6, 30), "Sow early maturing varieties in first fortnight of June while medium & late maturing varieties should be sown in second fortnight of June.", "Pigeonpea"),
     SowingWindow(("chickpea",), "rabi", "any", (10, 15), (11, 15), "Dates of Sowings from October 15th to 15th November during rabi season.", "Bengalgram"),
     SowingWindow(("black_gram", "green_gram"), "kharif", "any", _fn(6, 2), _fn(7, 2, True), "Optimum sowing time second fortnight of June to second fortnight of July subject to availability of moisture/rainfall.", "Blackgram and Greengram"),
+    SowingWindow(("cotton",), "kharif", "any", (6, 1), (8, 15), "Sowing during June to mid-July in red soils and July to mid-August in black soils.", "Cotton"),
 ]
 
 # Districts created in 2022 are matched to the older district whose CRIDA plan covers most of
