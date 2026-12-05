@@ -34,7 +34,7 @@ from agridatakit.intelligence.schemes import find_schemes
 from agridatakit.intelligence.soil import analyze_soil
 from agridatakit.storage import FarmTwinStore, get_farm_store
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 __all__ = [
     "FarmTwinStore",

@@ -1,74 +1,56 @@
-# Deploying RICE v1.0 for Village Smallholder Farmers (India Production Guide)
+# Deployment notes (pilot only)
 
-This guide covers deploying RICE v1.0 on an **India-region server** (recommended: AWS `ap-south-1` Mumbai, AWS `ap-south-2` Hyderabad, GCP `asia-south1`, or DigitalOcean `blr1`) so `api.data.gov.in` AGMARKNET streams live daily mandi auctions with low latency to Andhra Pradesh & pan-India villages.
+> RICE is a pilot prototype. It has not been deployed in India, not been field-validated, and its
+> WhatsApp code has only run against mocks. These notes describe how to run it for a **supervised
+> pilot**. They are not a production guide. Read [SECURITY.md](SECURITY.md) first.
 
----
+## 1. Server
 
-## 1. Environment Variables (`.env`)
+Use a server in India: `api.data.gov.in` (live AGMARKNET mandi prices) refused connections from the
+development sandbox outside India, so the live price path has never been run. Until it works,
+`get_mandi_prices` returns illustrative placeholder prices and says so.
+
+## 2. Environment (`.env`)
+
+See `.env.example` for every setting. The minimum for a pilot:
 
 ```bash
-# Required for live Indian mandi prices, dual weather/AQI, and EN/TE/HI AI + Voice
-DATA_GOV_IN_API_KEY=<your-rotated-key>
-OPENWEATHER_API_KEY=<your-rotated-key>
-GROQ_API_KEY=<your-rotated-key>
-
-# Production security & scaling
+DATA_GOV_IN_API_KEY=<key>          # live mandi prices (India only)
+OPENWEATHER_API_KEY=<key>          # optional second weather source and air quality
+GROQ_API_KEY=<key>                 # AI answers and voice
+RICE_API_AUTH_TOKEN=<long random>  # admin token; without it admin routes are refused
 RICE_DATA_DIR=/var/lib/rice
-RICE_API_AUTH_TOKEN=<strong-random-32-byte-token>
-RICE_RATE_LIMIT_PER_MIN=120
-WHATSAPP_VERIFY_TOKEN=<your-meta-webhook-secret>
-RICE_CACHE_TTL_SECONDS=900
+RICE_PUBLIC_BASE_URL=https://rice.example.org   # needed for Twilio signature checks behind a proxy
 ```
 
-> **Why SQLite WAL + Shared Mandal Caching Scales to Thousands of Farmers:**  
-> 5,000 farmers in Eluru / Nuzvid share the same 10 km Open-Meteo / OpenWeather / SoilGrids grid cells. With `RICE_CACHE_TTL_SECONDS=900` persisted in `data/rice_cache.db`, 95%+ of upstream API requests hit the local cache (<2 ms latency), staying well inside free/low-cost API tiers while supporting hundreds of concurrent village queries per minute.
+Use new keys: rotate any key that was used in development.
 
----
-
-## 2. One-Command Docker Production Launch
+## 3. Run
 
 ```bash
-docker compose up -d --build
+docker compose up --build -d
+curl http://localhost:8080/health
 ```
 
-Expose behind **Caddy** or **Nginx** with automatic Let's Encrypt HTTPS:
+- Web app on port 8080: studio `/`, farmer page `/farmer`, API docs `/docs`, `/metrics`.
+- MCP over HTTP on `127.0.0.1:8000`. It has **no login**: keep it private or put an authenticating
+  proxy in front of it.
+- Put the web app behind an HTTPS reverse proxy (Caddy or Nginx) and set `RICE_TRUSTED_PROXY_COUNT`.
+- Farms are in SQLite under `RICE_DATA_DIR`. Back that directory up; there is no built-in backup.
 
-```caddyfile
-agri.yourdomain.in {
-    reverse_proxy localhost:8080
-}
-mcp.yourdomain.in {
-    reverse_proxy localhost:8000
-}
-```
+Capacity: one load test on the development machine with 2,000 farms gave about 225 requests/second
+at 10 concurrent clients with no errors. That is one measurement, not a capacity guarantee.
 
-- **Village Farmer Offline PWA:** `https://agri.yourdomain.in/farmer` (installable on Android Chrome via "Add to Home Screen")
-- **Agronomist / FPO Studio & OpenAPI:** `https://agri.yourdomain.in/` and `/docs`
-- **Prometheus Metrics:** `https://agri.yourdomain.in/metrics`
-- **Remote MCP Agents (Streamable HTTP):** `https://mcp.yourdomain.in/mcp`
+## 4. WhatsApp (mock-tested only)
 
----
+Webhooks: `POST /webhook/whatsapp/twilio` and `/webhook/whatsapp/meta`. Signatures are verified
+(`TWILIO_AUTH_TOKEN`, `META_APP_SECRET`); with no secret set, every request is refused. None of this
+has been connected to a real WhatsApp number. Test it end to end before any farmer uses it.
 
-## 3. Connect WhatsApp Business (Twilio or Meta Cloud API)
+## 5. Before any farmer uses it
 
-### Option A — Twilio WhatsApp Sandbox / Production
-Set your Twilio WhatsApp Inbound Webhook URL to:
-`POST https://agri.yourdomain.in/webhook/whatsapp/twilio`
-
-### Option B — Meta WhatsApp Cloud API
-Set Callback URL to `https://agri.yourdomain.in/webhook/whatsapp/meta` and Verify Token to `WHATSAPP_VERIFY_TOKEN`.
-
-Farmers can immediately text:
-- `HI` / `నమస్కారం` / `नमस्ते`
-- `REGISTER Ravi, Nuzvid, mango, 3`
-- `STATUS` (live weather + closed-loop irrigation liters + spray window + best net mandi)
-- `WATER 12mm` (logs actual irrigation; automatically subtracted from next 48h water recommendation)
-- Any free-form Telugu, Hindi, or English farming question (answered with deterministic Verified Fact Cards & CIBRC banned-pesticide safety alerts).
-
----
-
-## 4. Field-Validation Checklist Before Broad Rural Rollout
-
-1. **Agronomist Sign-Off:** Partner with local **KVK (Krishi Vigyan Kendra)** or **ANGRAU** scientists to audit crop NPK/Kc tables and district mango spoilage rates on 20–50 pilot orchards.
-2. **Live AGMARKNET Smoke Test:** From your India VPS, run `uv run rice-cli mandi --commodity Mango --state "Andhra Pradesh"` and confirm `data_mode: "live_api"`.
-3. **Key Rotation & Backups:** Rotate API keys before go-live and schedule hourly SQLite WAL backups of `/var/lib/rice/rice_farms.db`.
+1. On the India server, check that mandi prices come back with `data_mode: "live_api"`, and run
+   `scripts/sync_mandi_prices.py` (see [MARKETS.md](MARKETS.md)).
+2. Have an agronomist (KVK or ANGRAU) audit the crop tables, fertilizer doses, pest rules and
+   spoilage rates. See [DATA_VERIFICATION.md](DATA_VERIFICATION.md) for what is unverified.
+3. Run a supervised pilot with a small group of farmers, with a person reviewing the advice.

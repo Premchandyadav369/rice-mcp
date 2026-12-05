@@ -1,147 +1,124 @@
-# RICE Open Agriculture Stack (`rice-mcp`)
+# RICE — open agricultural advisory stack (pilot prototype)
 
-**Agricultural Intelligence Infrastructure for AI Agents, Researchers, and Farmers**  
-*India-first (Andhra Pradesh flagship deployment) · Globally extensible via WGS84 coordinates · Evidence-first provenance on every call · MIT Licensed*
+> **Status (v1.1.0, 2026-12-05): pilot prototype. Not field-validated. Not for unsupervised use by farmers.**
+> No agronomist has reviewed the output, most of the curated crop data is unverified, and the bundled
+> mandi prices are placeholders. Use it only in a supervised pilot where a qualified person checks the
+> advice before a farmer acts on it. See [What is verified and what is not](#what-was-run-and-what-was-not).
 
----
+## What it is
 
-## What's Inside This All-in-One Platform
+One Python 3.12 monorepo for farm advisory in India (Andhra Pradesh first):
 
-| Pillar | Package / Command | What It Delivers |
-|---|---|---|
-| **1. RICE MCP Server** | `rice-mcp` (`src/rice_mcp/server.py`) | Official Python MCP SDK server (`stdio` + `streamable-http` + `sse`) exposing **17 tools**, **4 resources**, and **3 workflow prompts** for Claude Desktop, Cursor, ChatGPT/MCP clients, and autonomous agents. |
-| **2. AgriDataKit SDK** | `import agridatakit` (`src/agridatakit/`) | Reusable Python library with live connectors (**Open-Meteo**, **OpenWeatherMap**, **NASA POWER AG**, **ISRIC SoilGrids v2.0**, **AGMARKNET/data.gov.in**, **Groq AI + Whisper**, optional **IMD**), 20 ICAR/ANGRAU crop profiles, FAO-56 irrigation, soil-test NPK stoichiometry, and Q10 post-harvest spoilage economics. |
-| **3. AgriBench Suite** | `rice-bench` (`src/agribench/`) | 25 reproducible scientific & edge-case benchmark tasks measuring soil science, fertilizer mass balance (including DAP N-credit subtraction), crop suitability, Q10 spoilage math, and refusal/provenance discipline. |
-| **4. Farm Intelligence Studio + CLI** | `rice-web` & `rice-cli` | Ready-to-use interactive Web Dashboard + FastAPI OpenAPI REST server (`/docs`) + Rich terminal CLI so farmers, agronomists, and developers can use everything immediately. |
+| Part | Where | What |
+| --- | --- | --- |
+| MCP server | `src/rice_mcp/server.py` (`rice-mcp`) | 35 tools for AI agents (stdio, streamable HTTP, SSE) |
+| Web app | `src/rice_mcp/web.py` (`rice-web`) | REST API (`/docs`), desktop studio (`/`), mobile farmer page (`/farmer`) |
+| Library | `src/agridatakit/` | data connectors, curated datasets, FAO-56 irrigation, fertilizer, markets, SQLite farm store |
+| Benchmark | `src/agribench/` (`rice-bench`) | offline checks of the deterministic calculations |
+| WhatsApp bot | `src/rice_mcp/whatsapp.py` | Twilio and Meta webhooks (**mock-tested only**) |
 
----
+Every tool returns a `ToolEnvelope`: `data`, `provenance` (source, URLs, live or fallback), `confidence`,
+`limitations` and `warnings`. Read `limitations` and `warnings`: that is where unverified data is flagged.
 
-## The Evidence-First Provenance Contract
-
-An agricultural AI must never confidently advise a farmer using stale prices or modeled satellite data disguised as a lab test. **Every tool response returns a standardized `ToolEnvelope`:**
-
-```json
-{
-  "tool": "compare_markets_net_profit",
-  "status": "ok",
-  "data": { "...": "..." },
-  "provenance": {
-    "source": "RICE Post-Harvest Q10 Spoilage & Transport Economics + ...",
-    "source_urls": ["https://data.gov.in/", "https://api.open-meteo.com/v1/forecast"],
-    "data_mode": "hybrid",
-    "retrieved_at": "2026-04-10T06:00:00Z",
-    "geographic_coverage": "Origin Nuzvid (Andhra Pradesh) -> 7 regional mandis",
-    "freshness": "..."
-  },
-  "confidence": {
-    "level": "medium",
-    "score": 0.58,
-    "rationale": "..."
-  },
-  "limitations": ["..."],
-  "warnings": ["..."]
-}
-```
-
----
-
-## Quickstart (Zero API Keys Required to Start)
+## Quickstart
 
 ```bash
-cd rice-mcp
 uv sync --extra dev
+cp .env.example .env                 # optional keys: OPENWEATHER_API_KEY, GROQ_API_KEY, DATA_GOV_IN_API_KEY
+uv run rice-web                      # http://127.0.0.1:8080  (/, /farmer, /docs, /health)
+uv run rice-mcp                      # MCP over stdio (Claude Desktop, Cursor)
+uv run rice-mcp --transport streamable-http --port 8000   # MCP over HTTP: no login, keep it private
+uv run pytest -m "not live" -q       # offline tests
+uv run pytest -m live -q             # calls the real APIs
+uv run rice-bench                    # benchmark of the deterministic calculations
+docker compose up --build -d         # web app on :8080, MCP on 127.0.0.1:8000
 ```
 
-### 1. Run the Interactive Farm Intelligence Studio (Web UI + REST API)
-```bash
-uv run rice-web --port 8080
-# Open http://localhost:8080 (Studio UI) or http://localhost:8080/docs (OpenAPI)
-```
+Weather, soil and routing work without keys. AI answers and voice need `GROQ_API_KEY`.
 
-### 2. Run the MCP Server (Claude Desktop / Cursor / Remote HTTP)
-```bash
-# Local stdio (Claude Desktop / Cursor / MCP Inspector)
-uv run rice-mcp --transport stdio
+### Access control (details: [docs/SECURITY.md](docs/SECURITY.md))
 
-# Remote Streamable HTTP (port 8000)
-uv run rice-mcp --transport streamable-http --port 8000
-```
-
-See `examples/claude_desktop_config.json` and `examples/cursor_mcp_config.json` for copy-paste MCP client configs.
-
-### 3. Run the Terminal CLI (Including the Andhra Pradesh Mango Pilot)
-```bash
-# Nuzvid Banganapalli Mango ambient vs cold-chain mandi net-realization ranking
-uv run rice-cli mango-pilot --origin Nuzvid --quantity-qtl 30
-
-# Full live Farm Digital Twin Advisory (English + Telugu + Hindi)
-uv run rice-cli advisory --location Nuzvid --crop mango --acres 2 --method drip
-
-# Soil Health Card + ICAR NPK fertilizer bag plan
-uv run rice-cli fertilizer --crop paddy --acres 2 --n 240 --p 14 --k 190
-```
-
-### 4. Run AgriBench Scientific Evaluation
-```bash
-uv run rice-bench --md-out benchmarks/AGRIBENCH_SCORECARD.md
-```
-
-### 5. Run via Docker Compose (MCP Server + Web Studio)
-```bash
-docker compose up --build
-# MCP Streamable HTTP: http://localhost:8000
-# Web Studio & API:    http://localhost:8080
-```
-
----
-
-## All 14 MCP Tools
-
-| Tool | Function | Live / Core Engine |
-|---|---|---|
-| `get_weather` | Local weather, 1–14d forecast, FAO-56 `ET0`, soil moisture & agro alerts | Live Open-Meteo |
-| `get_rainfall` | Historical daily rainfall, IMD rainy days (`>=2.5 mm`) & forecast | Live Open-Meteo Archive + NASA POWER fallback |
-| `get_soil_profile` | 250m baseline pH, OC, total N, clay/sand/silt & USDA texture (with urban-mask rural offset) | Live ISRIC SoilGrids v2.0 |
-| `analyze_soil` | ICAR Soil Health Card ratings (pH, EC, OC, N, P, K) + lime/gypsum/FYM amendments | ICAR Standards + optional SoilGrids |
-| `search_crops` | Search 20 curated India/AP crop profiles (supports Telugu/Hindi aliases) | Curated ICAR / ANGRAU |
-| `recommend_crop` | Transparent weighted scoring across season, pH, texture, water & climate | Multi-factor Engine + Live enrichment |
-| `calculate_fertilizer` | ICAR +/-25% soil-test NPK adjustment + Urea/DAP(or SSP)/MOP 50kg bag stoichiometry | Exact Mass Balance (DAP N-credit subtracted) |
-| `get_irrigation_advice` | Live FAO-56 (`ETc = Kc × ET0`) - effective rain -> net/gross mm & liters/acre | Live Open-Meteo + FAO-56 |
-| `get_mandi_prices` | Commodity market prices across Indian mandis | Live `data.gov.in` AGMARKNET (w/ tagged fallback) |
-| `compare_commodities` | Price spread, shelf life & top market comparison across commodities | AGMARKNET / Reference |
-| `compare_markets_net_profit` | **Post-Harvest Anti-Waste Engine:** ranks mandis by true net INR after road freight, commission & Q10 thermal spoilage | Q10 Respiration + Haversine × 1.28 + Live Temp |
-| `calculate_farm_profit` | Cultivation cost breakdown, low/expected/high scenarios, ROI & break-even | CACP / ANGRAU Cost Model |
-| `find_schemes` | Central + Andhra Pradesh schemes (PM-KISAN, PMFBY, KCC, APMIP, Annadata Sukhibhava, MIDH, AIF, e-NAM) | Verified Official Portal Registry |
-| `get_agri_advisory` | Integrated Farm Digital Twin brief combining all engines + EN/TE/HI summaries | Hybrid Live + Agronomy Synthesis |
-
-**MCP Resources:** `rice://crops`, `rice://schemes/andhra-pradesh`, `rice://locations/andhra-pradesh`, `rice://provenance-policy`  
-**MCP Prompts:** `plan_season`, `optimize_harvest_sale`, `diagnose_irrigation_and_weather`
-
----
-
-## Optional Live Indian Government API Keys
-
-Copy `.env.example` to `.env`:
-- `DATA_GOV_IN_API_KEY`: Free key from [data.gov.in](https://data.gov.in/) to stream live daily AGMARKNET auction arrivals. When unset or unreachable, RICE transparently returns curated reference benchmarks labeled `data_mode: "reference_fallback"` with `confidence: "low"` and explicit warnings.
-- `IMD_API_KEY`: Optional authorized IMD endpoint credential. See `docs/DATA_SOURCES_AND_LICENSING.md` for non-commercial licensing notes.
-
----
-
-## Testing
+- **Farm token:** `POST /api/farms` returns `access_token` once. Send it as `Authorization: Bearer <token>`
+  to read, update, log events for, or delete that farm. Only its hash is stored.
+- **Admin token:** set `RICE_API_AUTH_TOKEN`. It lists farms, issues a new farm token, and runs the
+  WhatsApp simulator. With no admin token set, admin-only routes are refused.
+- Posting or cancelling a shared truck load needs a farm token or the admin token.
+- Read-only agronomy routes are open and rate limited. The MCP HTTP endpoint has no login: farm tools
+  are not registered on it unless `RICE_MCP_HTTP_FARM_TOOLS=1`.
 
 ```bash
-# Full offline unit, mocked connector, MCP protocol, Web API & AgriBench suite
-uv run pytest -m "not live"
-
-# Live network integration tests (Open-Meteo, NASA POWER, ISRIC SoilGrids)
-uv run pytest -m live
-
-# Lint check
-uv run ruff check src tests examples
+curl -s -X POST localhost:8080/api/farms -H 'content-type: application/json' \
+  -d '{"farmer_name":"Ravi","village":"Nuzvid","crop":"mango","area_acres":3}'   # -> farm_id, access_token
+curl -s localhost:8080/api/farms/<farm_id>/status -H 'Authorization: Bearer <access_token>'
 ```
 
----
+## MCP tools
 
-## License
+Generated from `create_mcp_server().list_tools()` on 2026-12-05 (35 tools on stdio):
 
-MIT License — see `LICENSE`. Check `docs/DATA_SOURCES_AND_LICENSING.md` for upstream dataset attribution terms.
+- **Weather and soil:** `get_weather`, `get_rainfall`, `get_soil_profile`, `analyze_soil`, `get_spray_and_air_quality`
+- **Crops and inputs:** `search_crops`, `recommend_crop`, `calculate_fertilizer`, `get_orchard_fertilizer`,
+  `get_crop_calendar`, `get_cropping_system_advice`, `get_pest_disease_risk`, `get_crop_health_ndvi`
+- **Water:** `get_irrigation_advice`, `get_soil_water_balance`, `estimate_water_stress_yield_loss`
+- **Markets:** `get_mandi_prices`, `compare_commodities`, `compare_markets_net_profit`,
+  `compare_markets_net_profit_routed`, `get_mandi_price_trends`, `sell_now_or_hold`, `get_road_route`,
+  `search_market_directory`, `get_market_assumptions`, `calculate_farm_profit`, `find_schemes`
+- **Combined advice and AI:** `get_agri_advisory`, `diagnose_crop_symptoms`, `ask_rice_agent`
+- **Stdio only** (not on HTTP transports by default): `register_farm`, `log_farm_event`,
+  `get_farm_twin_status`, `post_shared_load`, `find_shared_loads`
+
+To regenerate:
+`uv run python -c "import asyncio; from rice_mcp.server import create_mcp_server; print([t.name for t in asyncio.run(create_mcp_server().list_tools())])"`
+
+## What was run and what was not
+
+State on 2026-12-05, from a sandbox outside India.
+
+| Status | What |
+| --- | --- |
+| **Run live** | Open-Meteo, OpenWeather, NASA POWER, SoilGrids; Groq chat and Whisper (Hindi and Telugu clips); OSRM road routing; Sentinel-2 NDVI; the Docker image; MCP over stdio and HTTP; a headless-browser run of the farmer page |
+| **Mock-tested only** | All WhatsApp code (Twilio and Meta: never connected to a real number); the data.gov.in AGMARKNET price sync and live mandi prices (`api.data.gov.in` is unreachable outside India) |
+| **Unverified** | 150 of 200 crop field groups; all 37 bundled mandi prices (illustrative placeholders, not real prices); pest-risk levels (they over-warn); the banana fertilizer dose (likely too low) |
+
+"Run live" means the call worked and returned plausible data. It does not mean the advice built on it is
+agronomically correct: nothing here has been checked in a field.
+
+- Data checks, per field and source: [docs/DATA_VERIFICATION.md](docs/DATA_VERIFICATION.md)
+- Formulas and their sources: [docs/AGRONOMY_METHODS.md](docs/AGRONOMY_METHODS.md)
+- Prices, routing, sell-or-hold, load sharing: [docs/MARKETS.md](docs/MARKETS.md)
+- Access control and what is not protected: [docs/SECURITY.md](docs/SECURITY.md)
+- Adding routes, tools and connectors: [docs/EXTENDING.md](docs/EXTENDING.md)
+- Deployment notes: [docs/PRODUCTION_DEPLOYMENT.md](docs/PRODUCTION_DEPLOYMENT.md)
+
+## Not built yet
+
+- Several plots per farmer; a farm diary
+- Alerts and a daily brief
+- A phone-call (IVR) menu; languages beyond English, Telugu and Hindi
+- Phone login (OTP); consent and data-deletion flows
+- An agronomist review queue
+- A backup AI provider (Groq is the only one)
+- Photo diagnosis
+- Evaluation of the AI answers (the benchmark covers only the deterministic calculations)
+
+## Before any farmer uses it
+
+1. Deploy in India, so live AGMARKNET prices work, and confirm `data_mode: "live_api"` there.
+2. Rotate every API key used in development; set a strong `RICE_API_AUTH_TOKEN`.
+3. Connect and test a real WhatsApp number (that code has only run against mocks).
+4. Have an agronomist (KVK or ANGRAU) audit the crop tables, doses, pest rules and spoilage rates.
+5. Run a supervised pilot with a small group of farmers, with a person reviewing the advice.
+
+## Development
+
+```bash
+uv run ruff check src tests examples scripts
+uv run pytest -m "not live" -q
+```
+
+Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Data licences:
+[docs/DATA_SOURCES_AND_LICENSING.md](docs/DATA_SOURCES_AND_LICENSING.md). Changes: [CHANGELOG.md](CHANGELOG.md).
+
+## Licence
+
+See [LICENSE](LICENSE). Data from third-party sources keeps its own licence.

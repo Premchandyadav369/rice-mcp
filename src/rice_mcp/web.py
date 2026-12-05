@@ -871,7 +871,7 @@ def create_web_app() -> FastAPI:
     app = FastAPI(
         lifespan=lifespan,
         title="RICE Open Agriculture Intelligence Platform",
-        version="1.0.0",
+        version="1.1.0",
         description=(
             "Evidence-first agricultural intelligence for smallholder farmers, FPOs, agronomists and "
             "AI agents. Pilot prototype: use under supervision. Farm routes need the farm's access "
@@ -914,7 +914,7 @@ def create_web_app() -> FastAPI:
         return {
             "status": "ok",
             "service": "rice-open-agriculture-platform",
-            "version": "1.0.0",
+            "version": "1.1.0",
             "live_agmarknet_configured": bool(settings.data_gov_in_api_key),
             "openweather_configured": bool(settings.openweather_api_key),
             "groq_configured": bool(settings.groq_api_key),
