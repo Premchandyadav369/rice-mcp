@@ -6,6 +6,8 @@ import json
 import sqlite3
 import threading
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +22,7 @@ class TTLCache:
         self._db_path = db_path
         if db_path is not None:
             db_path.parent.mkdir(parents=True, exist_ok=True)
-            with sqlite3.connect(db_path) as conn:
+            with self._connect() as conn:
                 conn.execute(
                     """
                     CREATE TABLE IF NOT EXISTS kv_cache (
@@ -30,6 +32,19 @@ class TTLCache:
                     )
                     """
                 )
+
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        assert self._db_path is not None
+        conn = sqlite3.connect(self._db_path)
+        try:
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
 
     def get(self, key: str) -> Any | None:
         now = time.time()
@@ -42,7 +57,7 @@ class TTLCache:
                 self._mem.pop(key, None)
 
             if self._db_path is not None:
-                with sqlite3.connect(self._db_path) as conn:
+                with self._connect() as conn:
                     row = conn.execute(
                         "SELECT expires_at, payload FROM kv_cache WHERE key = ?", (key,)
                     ).fetchone()
@@ -60,7 +75,7 @@ class TTLCache:
         with self._lock:
             self._mem[key] = (expires_at, value)
             if self._db_path is not None:
-                with sqlite3.connect(self._db_path) as conn:
+                with self._connect() as conn:
                     conn.execute(
                         "INSERT OR REPLACE INTO kv_cache (key, expires_at, payload) VALUES (?, ?, ?)",
                         (key, expires_at, json.dumps(value)),
@@ -70,7 +85,7 @@ class TTLCache:
         with self._lock:
             self._mem.clear()
             if self._db_path is not None:
-                with sqlite3.connect(self._db_path) as conn:
+                with self._connect() as conn:
                     conn.execute("DELETE FROM kv_cache")
 
 

@@ -220,6 +220,7 @@ class CogReader:
         tw, th = h["tile_width"], h["tile_height"]
         tiles_across = math.ceil(h["width"] / tw)
         out = [[0] * ncols for _ in range(nrows)]
+        tiles: list[tuple[int, int, int, int, int, int, int, int]] = []
         for ty in range(row0 // th, (row0 + nrows - 1) // th + 1):
             for tx in range(col0 // tw, (col0 + ncols - 1) // tw + 1):
                 idx = ty * tiles_across + tx
@@ -228,10 +229,12 @@ class CogReader:
                 c_lo, c_hi = max(col0, tx * tw), min(col0 + ncols, (tx + 1) * tw)
                 if nbytes == 0:  # sparse tile = no data
                     continue
-                data = await self._range(url, offset, offset + nbytes - 1)
-                part = decode_tile_rows(data, h, range(r_lo - ty * th, r_hi - ty * th), c_lo - tx * tw, c_hi - tx * tw)
-                for i, vals in enumerate(part):
-                    out[r_lo - row0 + i][c_lo - col0 : c_hi - col0] = vals
+                tiles.append((ty, tx, offset, nbytes, r_lo, r_hi, c_lo, c_hi))
+        payloads = await asyncio.gather(*(self._range(url, off, off + nb - 1) for _, _, off, nb, *_ in tiles))
+        for (ty, tx, _, _, r_lo, r_hi, c_lo, c_hi), data in zip(tiles, payloads, strict=True):
+            part = decode_tile_rows(data, h, range(r_lo - ty * th, r_hi - ty * th), c_lo - tx * tw, c_hi - tx * tw)
+            for i, vals in enumerate(part):
+                out[r_lo - row0 + i][c_lo - col0 : c_hi - col0] = vals
         return out
 
 
@@ -359,7 +362,7 @@ async def observe_scene(
     epsg = _item_epsg(item)
     xy = [latlon_to_utm(lat, lon, epsg) for lon, lat in points_lonlat]
     red_url, nir_url, scl_url = (item["assets"][k]["href"] for k in ("red", "nir", "scl"))
-    h_red = await reader.header(red_url)
+    h_red, h_scl = await asyncio.gather(reader.header(red_url), reader.header(scl_url))
     if "transform" not in h_red:
         raise CogError("COG has no georeferencing tags.")
     x0, y0, px, py = h_red["transform"]
@@ -397,7 +400,6 @@ async def observe_scene(
     n_plot = sum(sum(1 for v in row if v) for row in inside)
 
     # scene classification (20 m): one SCL pixel covers 2 x 2 pixels of 10 m
-    h_scl = await reader.header(scl_url)
     ratio = round(h_red["width"] / h_scl["width"])
     s_col0, s_row0 = col0 // ratio, row0 // ratio
     s_cols, s_rows = col1 // ratio - s_col0 + 1, row1 // ratio - s_row0 + 1
@@ -419,8 +421,10 @@ async def observe_scene(
         obs.update(status="cloudy", note="Less than half of the plot is clear in this scene (cloud, shadow, cirrus or no data); NDVI not computed.")
         return obs
 
-    red = await reader.read_window(red_url, col0, row0, ncols, nrows)
-    nir = await reader.read_window(nir_url, col0, row0, ncols, nrows)
+    red, nir = await asyncio.gather(
+        reader.read_window(red_url, col0, row0, ncols, nrows),
+        reader.read_window(nir_url, col0, row0, ncols, nrows),
+    )
     r_scale, r_off = _band_scale_offset(item, "red")
     n_scale, n_off = _band_scale_offset(item, "nir")
 
@@ -533,7 +537,7 @@ async def get_crop_health_ndvi(
         items = await search_scenes(http, geo.latitude, geo.longitude, start, end, limit=min(100, max_scenes * 3))
         reader = CogReader(http)
         seen_dates: set[str] = set()
-        sem = asyncio.Semaphore(4)
+        sem = asyncio.Semaphore(8)
 
         async def one(item: dict[str, Any]) -> dict[str, Any]:
             key = f"s2_ndvi:{item['id']}:{plot_key}"

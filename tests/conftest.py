@@ -107,14 +107,20 @@ def offline_unless_live(request: pytest.FixtureRequest, monkeypatch: pytest.Monk
     _reset_app_state()
     attempts: list[str] = []
 
+    af_unix = getattr(socket, "AF_UNIX", None)
+
     def guarded_connect(sock: socket.socket, address, *args, **kwargs):
-        if sock.family == socket.AF_UNIX or _is_local(address[0] if isinstance(address, tuple) else None):
+        if (af_unix is not None and sock.family == af_unix) or _is_local(
+            address[0] if isinstance(address, tuple) else None
+        ):
             return _real_connect(sock, address, *args, **kwargs)
         attempts.append(f"connect {address!r}")
         raise NetworkBlockedError(f"Offline test tried to connect to {address!r}")
 
     def guarded_connect_ex(sock: socket.socket, address, *args, **kwargs):
-        if sock.family == socket.AF_UNIX or _is_local(address[0] if isinstance(address, tuple) else None):
+        if (af_unix is not None and sock.family == af_unix) or _is_local(
+            address[0] if isinstance(address, tuple) else None
+        ):
             return _real_connect_ex(sock, address, *args, **kwargs)
         attempts.append(f"connect {address!r}")
         raise NetworkBlockedError(f"Offline test tried to connect to {address!r}")
