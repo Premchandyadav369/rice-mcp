@@ -10,6 +10,7 @@ import base64
 import hashlib
 import hmac
 import json
+import time
 from urllib.parse import parse_qs
 
 import httpx
@@ -141,9 +142,9 @@ def test_twilio_slow_answer_with_account_sid_is_sent_later_through_rest_api(make
     with client:  # keeps one event loop alive so the late task can finish
         r = twilio_post(client, params)
         assert r.status_code == 200 and "<Message>" not in r.text  # empty TwiML now
-        for _ in range(100):
-            if sent.called:
-                break
+        deadline = time.monotonic() + 3.0
+        while not sent.called and time.monotonic() < deadline:
+            time.sleep(0.02)
             client.get("/health")  # lets the app's loop run
     assert sent.called
     request = sent.calls.last.request
