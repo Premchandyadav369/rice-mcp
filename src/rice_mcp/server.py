@@ -468,6 +468,19 @@ def create_mcp_server(host: str = "0.0.0.0", port: int = 8000, transport: str = 
             "4. SoilGrids (250m) is explicitly labeled as a modeled baseline and never confused with a physical ICAR Soil Health Card lab test.\n"
         )
 
+    @mcp.resource("rice://super-os-standards")
+    def resource_super_os_standards() -> str:
+        """Regulatory, DPI & agronomy formulas backing Super-OS tools (Tetens VPD, EU 2023/1115 EUDR, Verra VM0042, ONDC:AGR10)."""
+        return json.dumps(
+            {
+                "iot_vpd_formula": "Tetens saturation vapor pressure es = 0.6108 * exp(17.27*T/(T+237.3))",
+                "eudr_regulation": "Regulation (EU) 2023/1115 (cutoff 2020-12-31 + PHI MRL clearance)",
+                "carbon_dmrv": "Verra VM0042 & India CCTS additionality factors",
+                "open_commerce": "ONDC:AGR10 Beckn v1.2 agricultural catalog specification",
+            },
+            indent=2,
+        )
+
     # ------------------------------------------------------------------
     # 3 MCP PROMPTS
     # ------------------------------------------------------------------
@@ -513,6 +526,21 @@ def create_mcp_server(host: str = "0.0.0.0", port: int = 8000, transport: str = 
             "1. Call `get_rainfall` (last 14 days + 7-day forecast) and `get_irrigation_advice`.\n"
             "2. Explain ET0, Kc, ETc, effective rainfall, and exact liters/acre.\n"
             "3. Highlight any weather alerts (heat, heavy rain, wind, fungal humidity) and give practical next-48h actions."
+        )
+
+    @mcp.prompt()
+    def audit_export_and_insurance(
+        crop: str = "Arabica Coffee",
+        hub_name: str = "Palamaner",
+        acres: float = 2.4,
+    ) -> str:
+        """End-to-end Super-OS compliance, VRA & parametric insurance risk check."""
+        return (
+            f"Run a Super-OS readiness check for {acres} acres of {crop} in {hub_name}.\n"
+            "1. Call `simulate_iot_vpd_vra` to size 3-zone NPK & drip savings.\n"
+            "2. Call `verify_eudr_export_compliance` to generate an EU 2023/1115 GeoJSON DDS & check PHI days.\n"
+            "3. Call `trigger_parametric_insurance` to benchmark weather/NDVI strike coverage.\n"
+            "4. Call `verify_seed_qr_and_bulk_basket` for FPO bulk savings."
         )
 
     # Drop-in tool modules (rice_mcp/mcp_tools/*.py) and entry-point plugins. Fails loudly.

@@ -32,6 +32,14 @@ from agridatakit.intelligence.fertilizer import calculate_fertilizer
 from agridatakit.intelligence.irrigation import get_irrigation_advice
 from agridatakit.intelligence.schemes import find_schemes
 from agridatakit.intelligence.soil import analyze_soil
+from agridatakit.intelligence.super_os import (
+    audit_block_dmrv,
+    export_ondc_catalog_item,
+    simulate_iot_vpd_vra,
+    trigger_parametric_insurance,
+    verify_eudr_export_compliance,
+    verify_seed_qr_and_bulk_basket,
+)
 from agridatakit.storage import FarmTwinStore, get_farm_store
 
 __version__ = "1.1.0"
@@ -41,6 +49,7 @@ __all__ = [
     "__version__",
     "analyze_soil",
     "ask_rice_agent",
+    "audit_block_dmrv",
     "build_verified_facts_from_tools",
     "calculate_farm_profit",
     "calculate_fertilizer",
@@ -49,6 +58,7 @@ __all__ = [
     "compare_markets_net_profit",
     "diagnose_crop_symptoms",
     "estimate_road_distance_km",
+    "export_ondc_catalog_item",
     "fetch_imd_city_weather",
     "fetch_mandi_prices",
     "fetch_nasa_power_daily",
@@ -69,5 +79,9 @@ __all__ = [
     "resolve_location",
     "scan_chemical_safety",
     "search_crops",
+    "simulate_iot_vpd_vra",
     "transcribe_farmer_voice",
+    "trigger_parametric_insurance",
+    "verify_eudr_export_compliance",
+    "verify_seed_qr_and_bulk_basket",
 ]
