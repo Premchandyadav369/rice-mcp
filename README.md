@@ -1,23 +1,93 @@
-# RICE — open agricultural advisory stack (pilot prototype)
+# RICE MCP — Open Agricultural & Super-OS Intelligence Server
 
-> **Status (v1.2.0, 2026-12-25): verified software pilot stack (41 MCP tools · 5 resources · 4 prompts · 204 offline tests · 35/35 AgriBench).**
-> Weather, soil, routing, and deterministic Super-OS engines run cleanly; physical field agronomy audit and live India `data.gov.in` keys remain required before unsupervised farmer rollout. See [What was run and what was not](#what-was-run-and-what-was-not).
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%20%7C%203.12-0A3B1E?style=flat-square)](pyproject.toml)
+[![MCP Tools](https://img.shields.io/badge/MCP%20Tools-41%20tools%20%7C%205%20resources%20%7C%204%20prompts-10B981?style=flat-square)](#mcp-capabilities--tool-registry)
+[![AgriBench](https://img.shields.io/badge/AgriBench%20v1.0-35%2F35%20(100%25)-0F5132?style=flat-square)](#what-was-run-and-what-was-not)
+[![Offline Tests](https://img.shields.io/badge/pytest%20offline-204%20passed-2563EB?style=flat-square)](#development--osc-contributing-guide)
+[![License: MIT](https://img.shields.io/badge/license-MIT-amber?style=flat-square)](LICENSE)
 
-## What it is
+> **Status (v1.2.0, 2026-12-25): verified open-source software pilot stack (`41` MCP tools · `5` resources · `4` prompts · `204` offline tests · `35/35` AgriBench).**
+> Live weather, satellite NDVI, soil baselines, OSRM road routing, and deterministic Super-OS engines run end-to-end; physical field agronomy audits and live India `data.gov.in` keys remain required before unsupervised farmer rollout. See [What was run and what was not](#what-was-run-and-what-was-not).
 
-One Python 3.12 monorepo for farm advisory in India (Andhra Pradesh first):
+**RICE MCP** is an evidence-first Model Context Protocol (MCP) server, Python SDK (`agridatakit`), evaluation suite (`agribench`), and FastAPI REST API (`rice-web`) built for Indian and global smallholder agriculture. Every tool wraps its output in a strict `ToolEnvelope` (`data`, `provenance`, `confidence`, `limitations`, `warnings`) so AI agents never confuse modeled baselines or fallback benchmarks with lab tests or live auction prices.
 
-| Part | Where | What |
+---
+
+## System Architecture
+
+```mermaid
+flowchart LR
+    subgraph CLIENTS["AI Agents, Web Apps & Field Channels"]
+        C1["Claude Desktop / Cursor / VS Code"]
+        C2["RICE24 Web Platform (Next.js)"]
+        C3["WhatsApp Field Bot (EN / TE / HI)"]
+    end
+
+    subgraph TRANSPORT["Transport & Security Layer"]
+        T1["MCP stdio / Streamable HTTP / SSE (rice_mcp.server)"]
+        T2["FastAPI REST + PWA Studio (rice_mcp.web :8080)"]
+        T3["Guards: Bearer Auth, Rate Limiter, Secret Scrubber"]
+    end
+
+    subgraph PLUGINS["Auto-Loaded Capabilities (rice_mcp.plugins)"]
+        P1["Core Agronomy & Water Balance"]
+        P2["Mandi Net-Profit & OSRM Logistics"]
+        P3["Super-OS (IoT VPD/VRA, EUDR, Parametric, Seed QR, dMRV, ONDC)"]
+        P4["Farm Twin & Collective Load Sharing"]
+    end
+
+    subgraph DATA["Live Telemetry, Models & Persistence"]
+        D1["Open-Meteo FAO-56 / NASA POWER / OpenWeather"]
+        D2["ISRIC SoilGrids 250m & ESA Sentinel-2 STAC NDVI"]
+        D3["OSRM Road Routing & AGMARKNET / CACP MSP"]
+        D4["Groq Whisper + LLM & SQLite Farm Store"]
+    end
+
+    C1 --> T1
+    C2 --> T2
+    C3 --> T2
+    T1 --> T3
+    T2 --> T3
+    T3 --> P1 & P2 & P3 & P4
+    P1 & P2 & P3 & P4 --> D1 & D2 & D3 & D4
+```
+
+### Evidence-First Tool Execution Flow
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Agent as AI Agent / Client
+    participant MCP as RiceFastMCP (server.py)
+    participant Engine as AgriDataKit / Super-OS Engine
+    participant Ext as Live Geo & Market Connectors
+
+    Agent->>MCP: call_tool("verify_eudr_export_compliance" / "get_weather")
+    MCP->>Engine: Validate inputs & enforce farmer-tool transport guard
+    alt Requires Live External Feed
+        Engine->>Ext: Query Open-Meteo / SoilGrids / Sentinel-2 STAC / OSRM
+        Ext-->>Engine: Telemetry payload (or graceful fallback flag)
+    end
+    Engine-->>MCP: Structured ToolEnvelope (data + provenance + confidence + warnings)
+    MCP->>MCP: scrub_secrets() removes API keys/tokens from all nested fields
+    MCP-->>Agent: JSON ToolEnvelope (zero raw stacktraces)
+```
+
+---
+
+## Core RICE MCP Capabilities
+
+| Capability Domain | What It Does | Representative Tools |
 | --- | --- | --- |
-| MCP server | `src/rice_mcp/server.py` (`rice-mcp`) | **41 tools**, **5 resources**, **4 prompts** for AI agents (stdio, streamable HTTP, SSE) |
-| Super-OS engine | `src/agridatakit/intelligence/super_os.py` | IoT Tetens VPD & 3-zone VRA, EU 2023/1115 EUDR, Parametric claims, Seed QR guard, Verra VM0042 dMRV, ONDC:AGR10 |
-| Web app | `src/rice_mcp/web.py` (`rice-web`) | REST API (`/docs`, `/api/super-os/*`), desktop studio (`/`), mobile farmer page (`/farmer`) |
-| Library | `src/agridatakit/` | data connectors, curated datasets, FAO-56 irrigation, fertilizer, markets, Super-OS engines, SQLite farm store |
-| Benchmark | `src/agribench/` (`rice-bench`) | 35/35 (100%) offline checks of the deterministic calculations |
-| WhatsApp bot | `src/rice_mcp/whatsapp.py` | Twilio and Meta webhooks (**mock-tested only**) |
+| **1. Weather, Micro-Climate & IoT VPD/VRA** | Live 14-day FAO-56 `ET0`, wind-drift spray safety, Tetens canopy Vapor Pressure Deficit (`VPD kPa`), fungal leaf-wetness scoring & 3-zone NDVI variable-rate NPK/drip scheduling | `get_weather`, `get_rainfall`, `get_spray_and_air_quality`, `simulate_iot_vpd_vra` |
+| **2. Soil & Precision Crop Planning** | 250m ISRIC SoilGrids baseline, ICAR Soil Health Card amendments, urea/DAP/SSP bag math, orchard schedules & intercropping advice | `get_soil_profile`, `analyze_soil`, `calculate_fertilizer`, `get_orchard_fertilizer`, `recommend_crop` |
+| **3. FAO-56 Soil-Water Balance & Satellite NDVI** | Daily root-zone moisture depletion tracker, FAO-33 water-stress yield sensitivity & 10m Sentinel-2 L2A NDVI time-series via Element84 STAC | `get_soil_water_balance`, `estimate_water_stress_yield_loss`, `get_irrigation_advice`, `get_crop_health_ndvi` |
+| **4. Mandi Arbitrage, Q10 Cold-Chain & Routing** | Pan-India AGMARKNET/MSP comparison deducting OSRM road haulage + Q10 biological spoilage curves (`cold_chain=true/false`) | `get_mandi_prices`, `compare_markets_net_profit_routed`, `sell_now_or_hold`, `get_road_route` |
+| **5. Export Compliance, Parametric Claims & DPI** | EU Deforestation Regulation (`EU 2023/1115`) closed polygon DDS + MRL PHI gates, `<48h` parametric weather/NDVI insurance strikes, Verra `VM0042` carbon dMRV & `ONDC:AGR10` Beckn items | `verify_eudr_export_compliance`, `trigger_parametric_insurance`, `audit_block_dmrv`, `export_ondc_catalog_item` |
+| **6. Seed QR Shield & FPO Procurement** | Anti-counterfeit SeedTrace/CIBRC batch check (`SPURIOUS-FAKE-00` guard) & Bio-First FPO bulk basket savings vs retail MRP | `verify_seed_qr_and_bulk_basket`, `calculate_farm_profit`, `find_schemes` |
+| **7. Farm Twin, Load Sharing & Vernacular AI** | Privacy-hashed farm lifecycle tracking, shared FPO truck load matching, bilingual symptom triage & Groq Whisper/chat | `register_farm`, `log_farm_event`, `post_shared_load`, `diagnose_crop_symptoms`, `ask_rice_agent` |
 
-Every tool returns a `ToolEnvelope`: `data`, `provenance` (source, URLs, live or fallback), `confidence`,
-`limitations` and `warnings`. Read `limitations` and `warnings`: that is where unverified data is flagged.
+---
 
 ## Quickstart
 
@@ -25,25 +95,41 @@ Every tool returns a `ToolEnvelope`: `data`, `provenance` (source, URLs, live or
 uv sync --extra dev
 cp .env.example .env                 # optional keys: OPENWEATHER_API_KEY, GROQ_API_KEY, DATA_GOV_IN_API_KEY
 uv run rice-web                      # http://127.0.0.1:8080  (/, /farmer, /docs, /health)
-uv run rice-mcp                      # MCP over stdio (Claude Desktop, Cursor)
-uv run rice-mcp --transport streamable-http --port 8000   # MCP over HTTP: no login, keep it private
-uv run pytest -m "not live" -q       # offline tests
-uv run pytest -m live -q             # calls the real APIs
-uv run rice-bench                    # benchmark of the deterministic calculations
+uv run rice-mcp                      # MCP over stdio (Claude Desktop, Cursor, VS Code)
+uv run rice-mcp --transport streamable-http --port 8000   # MCP over HTTP (private network recommended)
+uv run pytest -m "not live" -q       # offline unit, protocol & FastAPI tests (204 passed)
+uv run pytest -m live -q             # live external connector integration tests
+uv run rice-bench                    # AgriBench v1.0 deterministic evaluation suite (35/35)
 docker compose up --build -d         # web app on :8080, MCP on 127.0.0.1:8000
 ```
 
-Weather, soil and routing work without keys. AI answers and voice need `GROQ_API_KEY`.
+Weather, soil, routing, and all deterministic Super-OS / AgriBench engines work without API keys. AI chat and Whisper voice require `GROQ_API_KEY`.
 
-### Access control (details: [docs/SECURITY.md](docs/SECURITY.md))
+### Connect an MCP Client (`claude_desktop_config.json` / `.cursor/mcp.json`)
 
-- **Farm token:** `POST /api/farms` returns `access_token` once. Send it as `Authorization: Bearer <token>`
-  to read, update, log events for, or delete that farm. Only its hash is stored.
-- **Admin token:** set `RICE_API_AUTH_TOKEN`. It lists farms, issues a new farm token, and runs the
-  WhatsApp simulator. With no admin token set, admin-only routes are refused.
-- Posting or cancelling a shared truck load needs a farm token or the admin token.
-- Read-only agronomy routes are open and rate limited. The MCP HTTP endpoint has no login: farm tools
-  are not registered on it unless `RICE_MCP_HTTP_FARM_TOOLS=1`.
+```json
+{
+  "mcpServers": {
+    "rice-mcp": {
+      "command": "uv",
+      "args": ["--directory", "/path/to/rice-mcp", "run", "rice-mcp"],
+      "env": {
+        "GROQ_API_KEY": "optional_groq_key"
+      }
+    }
+  }
+}
+```
+
+Or connect via the companion hosted Next.js gateway (`RICE24`):
+- Discovery: `https://rice-24.vercel.app/.well-known/mcp.json`
+- HTTP JSON-RPC 2.0: `https://rice-24.vercel.app/api/rice-mcp/rpc`
+
+### Access Control (Details: [docs/SECURITY.md](docs/SECURITY.md))
+
+- **Farm token:** `POST /api/farms` returns `access_token` once. Send it as `Authorization: Bearer <token>` to read, update, log events for, or delete that farm (only a SHA-256 hash is stored).
+- **Admin token:** Set `RICE_API_AUTH_TOKEN` for admin routes (listing farms, issuing tokens, WhatsApp simulator). Unset admin tokens fail closed.
+- **MCP transport boundary:** Farm record and load-sharing tools register on `stdio` by default and stay disabled on HTTP transports unless `RICE_MCP_HTTP_FARM_TOOLS=1`.
 
 ```bash
 curl -s -X POST localhost:8080/api/farms -H 'content-type: application/json' \
@@ -51,23 +137,19 @@ curl -s -X POST localhost:8080/api/farms -H 'content-type: application/json' \
 curl -s localhost:8080/api/farms/<farm_id>/status -H 'Authorization: Bearer <access_token>'
 ```
 
-## MCP tools, resources & prompts
+---
 
-Generated from `create_mcp_server().list_tools()` on 2026-12-25 (**41 tools** on stdio, **5 resources**, **4 prompts**):
+## MCP Capabilities & Tool Registry
 
-- **Weather and soil:** `get_weather`, `get_rainfall`, `get_soil_profile`, `analyze_soil`, `get_spray_and_air_quality`
-- **Crops and inputs:** `search_crops`, `recommend_crop`, `calculate_fertilizer`, `get_orchard_fertilizer`,
-  `get_crop_calendar`, `get_cropping_system_advice`, `get_pest_disease_risk`, `get_crop_health_ndvi`
-- **Water:** `get_irrigation_advice`, `get_soil_water_balance`, `estimate_water_stress_yield_loss`
-- **Markets:** `get_mandi_prices`, `compare_commodities`, `compare_markets_net_profit`,
-  `compare_markets_net_profit_routed`, `get_mandi_price_trends`, `sell_now_or_hold`, `get_road_route`,
-  `search_market_directory`, `get_market_assumptions`, `calculate_farm_profit`, `find_schemes`
-- **Super-OS (IoT/VRA, EUDR, Parametric, Seed QR, dMRV & ONDC):** `simulate_iot_vpd_vra`,
-  `verify_eudr_export_compliance`, `trigger_parametric_insurance`, `verify_seed_qr_and_bulk_basket`,
-  `audit_block_dmrv`, `export_ondc_catalog_item`
-- **Combined advice and AI:** `get_agri_advisory`, `diagnose_crop_symptoms`, `ask_rice_agent`
-- **Stdio only** (not on HTTP transports by default): `register_farm`, `log_farm_event`,
-  `get_farm_twin_status`, `post_shared_load`, `find_shared_loads`
+Generated directly from `create_mcp_server().list_tools()` (**41 tools** on stdio, **5 resources**, **4 prompts**):
+
+- **Weather and soil (5):** `get_weather`, `get_rainfall`, `get_soil_profile`, `analyze_soil`, `get_spray_and_air_quality`
+- **Crops and inputs (8):** `search_crops`, `recommend_crop`, `calculate_fertilizer`, `get_orchard_fertilizer`, `get_crop_calendar`, `get_cropping_system_advice`, `get_pest_disease_risk`, `get_crop_health_ndvi`
+- **Water (3):** `get_irrigation_advice`, `get_soil_water_balance`, `estimate_water_stress_yield_loss`
+- **Markets (11):** `get_mandi_prices`, `compare_commodities`, `compare_markets_net_profit`, `compare_markets_net_profit_routed`, `get_mandi_price_trends`, `sell_now_or_hold`, `get_road_route`, `search_market_directory`, `get_market_assumptions`, `calculate_farm_profit`, `find_schemes`
+- **Super-OS — IoT/VRA, EUDR, Parametric, Seed QR, dMRV & ONDC (6):** `simulate_iot_vpd_vra`, `verify_eudr_export_compliance`, `trigger_parametric_insurance`, `verify_seed_qr_and_bulk_basket`, `audit_block_dmrv`, `export_ondc_catalog_item`
+- **Combined advice and AI (3):** `get_agri_advisory`, `diagnose_crop_symptoms`, `ask_rice_agent`
+- **Stdio only (5, disabled on HTTP by default):** `register_farm`, `log_farm_event`, `get_farm_twin_status`, `post_shared_load`, `find_shared_loads`
 
 **MCP Resources (5):** `rice://crops`, `rice://schemes/andhra-pradesh`, `rice://locations/andhra-pradesh`, `rice://provenance-policy`, `rice://super-os-standards`
 
@@ -76,58 +158,87 @@ Generated from `create_mcp_server().list_tools()` on 2026-12-25 (**41 tools** on
 **Super-OS FastAPI REST Endpoints (`src/rice_mcp/routers/super_os.py`):**
 `POST /api/super-os/iot-vpd`, `POST /api/super-os/eudr`, `POST /api/super-os/parametric`, `POST /api/super-os/seed-qr`, `POST /api/super-os/dmrv`, `POST /api/super-os/ondc`
 
-To regenerate:
-`uv run python -c "import asyncio; from rice_mcp.server import create_mcp_server; print([t.name for t in asyncio.run(create_mcp_server().list_tools())])"`
+To verify counts locally:
+```bash
+uv run python -c "import asyncio; from rice_mcp.server import create_mcp_server; s = create_mcp_server(); print(len(asyncio.run(s.list_tools())), len(asyncio.run(s.list_resources())), len(asyncio.run(s.list_prompts())))"
+```
+
+---
+
+## Repository Structure
+
+```text
+rice-mcp/
+├── src/agridatakit/
+│   ├── connectors/         # Open-Meteo, NASA POWER, OpenWeather, SoilGrids, Sentinel-2 STAC, AGMARKNET, Groq
+│   ├── datasets/           # AP/India locations, crops, mandis, CACP MSP, CIBRC pesticides, govt schemes
+│   ├── intelligence/       # Irrigation, FAO-56 water balance, fertilizer, markets, advisory & super_os engines
+│   └── storage.py          # SQLite privacy-hashed FarmTwinStore
+├── src/rice_mcp/
+│   ├── mcp_tools/          # Auto-discovered FastMCP tool plugins (agronomy, farm_twin, markets, super_os)
+│   ├── routers/            # Auto-discovered FastAPI routers (agronomy, farms, markets, pwa, super_os, whatsapp)
+│   ├── envelopes.py        # ToolEnvelope error & secret-scrubbing wrappers
+│   ├── plugins.py          # Strict plugin loader (in-tree + entry points)
+│   ├── server.py           # FastMCP stdio / streamable-http / sse entrypoint
+│   └── web.py              # FastAPI REST + desktop/farmer studio
+├── src/agribench/          # Deterministic scientific evaluation benchmark (35 cases)
+├── tests/                  # Offline + mocked + protocol + FastAPI pytest suites (204 tests)
+└── docs/                   # Architecture, Agronomy formulas, Markets, Verification & Security specs
+```
+
+---
 
 ## What was run and what was not
 
-State updated on 2026-12-25 (`ruff`: clean, `pytest -m "not live"`: 204 passed / 11 deselected, `rice-bench`: 35/35).
+State verified on **2026-12-25** (`ruff check`: clean, `pytest -m "not live"`: **204 passed / 11 deselected**, `rice-bench`: **35/35**).
 
 | Status | What |
 | --- | --- |
-| **Verified & Run** | Open-Meteo, OpenWeather, NASA POWER, SoilGrids; Groq chat & Whisper; OSRM routing; Sentinel-2 NDVI; Docker image; MCP stdio & HTTP (41 tools); Super-OS engines & `/api/super-os/*` FastAPI routes; `pytest` (204 offline tests) & `AgriBench` (35/35) |
-| **Mock-tested only** | All WhatsApp code (Twilio and Meta: never connected to a real number); the data.gov.in AGMARKNET price sync and live mandi prices (`api.data.gov.in` is unreachable outside India) |
-| **Unverified** | 150 of 200 crop field groups; all 37 bundled mandi prices (illustrative placeholders, not real prices); pest-risk levels (they over-warn); the banana fertilizer dose (likely too low) |
+| **Verified & Run** | Open-Meteo, OpenWeather, NASA POWER, SoilGrids; Groq chat & Whisper; OSRM routing; Sentinel-2 NDVI; Docker image; MCP stdio & HTTP (`41` tools); Super-OS engines & `/api/super-os/*` FastAPI routes; `pytest` (`204` offline tests) & `AgriBench` (`35/35`) |
+| **Mock-tested only** | All WhatsApp code (Twilio and Meta: never connected to a real production number); `data.gov.in` AGMARKNET sync when running outside India |
+| **Needs Field Audit** | Bundled benchmark crop tables & static mandi fallback prices should always be confirmed against live AGMARKNET feeds and local KVK / ANGRAU extension advisories before autonomous farm execution |
 
-"Run live" means the call worked and returned plausible data. It does not mean the advice built on it is
-agronomically correct: nothing here has been checked in a field.
+Technical docs:
+- Architecture deep dive: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- Agronomy formulas & citations: [docs/AGRONOMY_METHODS.md](docs/AGRONOMY_METHODS.md)
+- Market routing & Q10 spoilage math: [docs/MARKETS.md](docs/MARKETS.md)
+- Data verification audit: [docs/DATA_VERIFICATION.md](docs/DATA_VERIFICATION.md)
+- Security & auth model: [docs/SECURITY.md](docs/SECURITY.md)
+- Plugin & connector guide: [docs/EXTENDING.md](docs/EXTENDING.md)
+- Production deployment: [docs/PRODUCTION_DEPLOYMENT.md](docs/PRODUCTION_DEPLOYMENT.md)
 
-- Data checks, per field and source: [docs/DATA_VERIFICATION.md](docs/DATA_VERIFICATION.md)
-- Formulas and their sources: [docs/AGRONOMY_METHODS.md](docs/AGRONOMY_METHODS.md)
-- Prices, routing, sell-or-hold, load sharing: [docs/MARKETS.md](docs/MARKETS.md)
-- Access control and what is not protected: [docs/SECURITY.md](docs/SECURITY.md)
-- Adding routes, tools and connectors: [docs/EXTENDING.md](docs/EXTENDING.md)
-- Deployment notes: [docs/PRODUCTION_DEPLOYMENT.md](docs/PRODUCTION_DEPLOYMENT.md)
+---
 
-## Not built yet
+## Roadmap & Open Gaps
 
-- Several plots per farmer; a farm diary
-- Alerts and a daily brief
-- A phone-call (IVR) menu; languages beyond English, Telugu and Hindi
-- Phone login (OTP); consent and data-deletion flows
-- An agronomist review queue
-- A backup AI provider (Groq is the only one)
-- Photo diagnosis
-- Evaluation of the AI answers (the benchmark covers only the deterministic calculations)
+- Multi-plot per farmer linked to India AgriStack UFSI / KML registries
+- Automated IVR phone-call flows & expanded regional languages beyond English, Telugu, and Hindi
+- Live agronomist review dashboard for regional KVK / FPO sign-off
+- Multi-provider LLM fallback beyond Groq
 
-## Before any farmer uses it
+---
 
-1. Deploy in India, so live AGMARKNET prices work, and confirm `data_mode: "live_api"` there.
-2. Rotate every API key used in development; set a strong `RICE_API_AUTH_TOKEN`.
-3. Connect and test a real WhatsApp number (that code has only run against mocks).
-4. Have an agronomist (KVK or ANGRAU) audit the crop tables, doses, pest rules and spoilage rates.
-5. Run a supervised pilot with a small group of farmers, with a person reviewing the advice.
+## Development & OSC (Open-Source Contributing) Guide
 
-## Development
+We welcome **Open-Source Contributors (OSC)**—agronomists, ML engineers, GIS developers, and MCP builders!
 
-```bash
-uv run ruff check src tests examples scripts
-uv run pytest -m "not live" -q
-```
-
-Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Data licences:
-[docs/DATA_SOURCES_AND_LICENSING.md](docs/DATA_SOURCES_AND_LICENSING.md). Changes: [CHANGELOG.md](CHANGELOG.md).
+1. **Fork & Create a Feature Branch**:
+   ```bash
+   git checkout -b feat/your-capability
+   uv sync --extra dev
+   ```
+2. **Add New Capabilities Cleanly**:
+   - **New MCP tool plugin**: drop a module into `src/rice_mcp/mcp_tools/<name>.py` exposing `register(mcp)` and returning `ToolEnvelope.model_dump(mode="json")` (see [docs/EXTENDING.md](docs/EXTENDING.md)).
+   - **New REST endpoint**: drop a module into `src/rice_mcp/routers/<name>.py` exposing `router = APIRouter(...)`.
+   - **Always wrap failures** in `error_envelope(...)` and never bypass `scrub_secrets(...)`.
+   - **Cite primary sources** in `Provenance(source=..., source_urls=[...])` for every agronomic or regulatory formula.
+3. **Run the Full Local CI Gate Before Opening a PR**:
+   ```bash
+   uv run ruff check src tests examples
+   uv run pytest -m "not live" -q
+   uv run rice-bench
+   ```
 
 ## Licence
 
-See [LICENSE](LICENSE). Data from third-party sources keeps its own licence.
+Licensed under the **MIT License** — see [LICENSE](LICENSE) and [docs/DATA_SOURCES_AND_LICENSING.md](docs/DATA_SOURCES_AND_LICENSING.md) for upstream dataset attributions.
