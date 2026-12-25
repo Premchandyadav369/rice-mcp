@@ -1,5 +1,6 @@
 """AgriDataKit — Open-source Python SDK for Indian & global agricultural intelligence (v1.0)."""
 
+from agridatakit.client import RiceSDK
 from agridatakit.connectors.agmarknet import fetch_mandi_prices
 from agridatakit.connectors.groq_ai import (
     ask_rice_agent,
@@ -40,12 +41,22 @@ from agridatakit.intelligence.super_os import (
     verify_eudr_export_compliance,
     verify_seed_qr_and_bulk_basket,
 )
+from agridatakit.plotting import (
+    RiceChart,
+    plot_cluster_cashflow_stack,
+    plot_mandi_net_waterfall,
+    plot_parametric_risk_curve,
+    plot_soil_health_radar,
+    plot_vra_prescription_chart,
+)
 from agridatakit.storage import FarmTwinStore, get_farm_store
 
 __version__ = "1.1.0"
 
 __all__ = [
     "FarmTwinStore",
+    "RiceChart",
+    "RiceSDK",
     "__version__",
     "analyze_soil",
     "ask_rice_agent",
@@ -74,6 +85,11 @@ __all__ = [
     "get_irrigation_advice",
     "haversine_km",
     "log_farm_activity",
+    "plot_cluster_cashflow_stack",
+    "plot_mandi_net_waterfall",
+    "plot_parametric_risk_curve",
+    "plot_soil_health_radar",
+    "plot_vra_prescription_chart",
     "recommend_crop",
     "register_farm_twin",
     "resolve_location",

@@ -481,6 +481,17 @@ def create_mcp_server(host: str = "0.0.0.0", port: int = 8000, transport: str = 
             indent=2,
         )
 
+    @mcp.resource("rice://sdk-quickstart")
+    def resource_sdk_quickstart() -> str:
+        """Python SDK & publication plotting quickstart for agridatakit (`RiceSDK`, `RiceChart`)."""
+        return (
+            "from agridatakit import RiceSDK\n\n"
+            "rice = RiceSDK(hub='Palamaner', crop='Tomato', acres=2.4)\n"
+            "chart = rice.plot_vra_prescription()\n"
+            "chart.save('vra_plan.svg')\n"
+            "dossier = rice.full_farm_dossier()\n"
+        )
+
     # ------------------------------------------------------------------
     # 3 MCP PROMPTS
     # ------------------------------------------------------------------
@@ -541,6 +552,20 @@ def create_mcp_server(host: str = "0.0.0.0", port: int = 8000, transport: str = 
             "2. Call `verify_eudr_export_compliance` to generate an EU 2023/1115 GeoJSON DDS & check PHI days.\n"
             "3. Call `trigger_parametric_insurance` to benchmark weather/NDVI strike coverage.\n"
             "4. Call `verify_seed_qr_and_bulk_basket` for FPO bulk savings."
+        )
+
+    @mcp.prompt()
+    def generate_farmer_visual_brief(
+        crop: str = "Tomato",
+        hub_name: str = "Palamaner",
+        acres: float = 2.4,
+    ) -> str:
+        """Render publication-grade SVG visual briefings across soil, VRA inputs, mandi cold-chain & cashflows."""
+        return (
+            f"Create a visual farm briefing for {acres} acres of {crop} near {hub_name}.\n"
+            "1. Call `plot_soil_health_radar` and `plot_vra_prescription_chart`.\n"
+            "2. Call `plot_mandi_net_waterfall` and `plot_cluster_cashflow_stack`.\n"
+            "Summarize key rupee savings and embed or link the generated SVG charts."
         )
 
     # Drop-in tool modules (rice_mcp/mcp_tools/*.py) and entry-point plugins. Fails loudly.
