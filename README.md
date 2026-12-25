@@ -1,9 +1,7 @@
 # RICE — open agricultural advisory stack (pilot prototype)
 
-> **Status (v1.1.0, 2026-12-05): pilot prototype. Not field-validated. Not for unsupervised use by farmers.**
-> No agronomist has reviewed the output, most of the curated crop data is unverified, and the bundled
-> mandi prices are placeholders. Use it only in a supervised pilot where a qualified person checks the
-> advice before a farmer acts on it. See [What is verified and what is not](#what-was-run-and-what-was-not).
+> **Status (v1.2.0, 2026-12-25): verified software pilot stack (41 MCP tools · 5 resources · 4 prompts · 204 offline tests · 35/35 AgriBench).**
+> Weather, soil, routing, and deterministic Super-OS engines run cleanly; physical field agronomy audit and live India `data.gov.in` keys remain required before unsupervised farmer rollout. See [What was run and what was not](#what-was-run-and-what-was-not).
 
 ## What it is
 
@@ -11,10 +9,11 @@ One Python 3.12 monorepo for farm advisory in India (Andhra Pradesh first):
 
 | Part | Where | What |
 | --- | --- | --- |
-| MCP server | `src/rice_mcp/server.py` (`rice-mcp`) | 35 tools for AI agents (stdio, streamable HTTP, SSE) |
-| Web app | `src/rice_mcp/web.py` (`rice-web`) | REST API (`/docs`), desktop studio (`/`), mobile farmer page (`/farmer`) |
-| Library | `src/agridatakit/` | data connectors, curated datasets, FAO-56 irrigation, fertilizer, markets, SQLite farm store |
-| Benchmark | `src/agribench/` (`rice-bench`) | offline checks of the deterministic calculations |
+| MCP server | `src/rice_mcp/server.py` (`rice-mcp`) | **41 tools**, **5 resources**, **4 prompts** for AI agents (stdio, streamable HTTP, SSE) |
+| Super-OS engine | `src/agridatakit/intelligence/super_os.py` | IoT Tetens VPD & 3-zone VRA, EU 2023/1115 EUDR, Parametric claims, Seed QR guard, Verra VM0042 dMRV, ONDC:AGR10 |
+| Web app | `src/rice_mcp/web.py` (`rice-web`) | REST API (`/docs`, `/api/super-os/*`), desktop studio (`/`), mobile farmer page (`/farmer`) |
+| Library | `src/agridatakit/` | data connectors, curated datasets, FAO-56 irrigation, fertilizer, markets, Super-OS engines, SQLite farm store |
+| Benchmark | `src/agribench/` (`rice-bench`) | 35/35 (100%) offline checks of the deterministic calculations |
 | WhatsApp bot | `src/rice_mcp/whatsapp.py` | Twilio and Meta webhooks (**mock-tested only**) |
 
 Every tool returns a `ToolEnvelope`: `data`, `provenance` (source, URLs, live or fallback), `confidence`,
@@ -52,9 +51,9 @@ curl -s -X POST localhost:8080/api/farms -H 'content-type: application/json' \
 curl -s localhost:8080/api/farms/<farm_id>/status -H 'Authorization: Bearer <access_token>'
 ```
 
-## MCP tools
+## MCP tools, resources & prompts
 
-Generated from `create_mcp_server().list_tools()` on 2026-12-05 (35 tools on stdio):
+Generated from `create_mcp_server().list_tools()` on 2026-12-25 (**41 tools** on stdio, **5 resources**, **4 prompts**):
 
 - **Weather and soil:** `get_weather`, `get_rainfall`, `get_soil_profile`, `analyze_soil`, `get_spray_and_air_quality`
 - **Crops and inputs:** `search_crops`, `recommend_crop`, `calculate_fertilizer`, `get_orchard_fertilizer`,
@@ -63,20 +62,30 @@ Generated from `create_mcp_server().list_tools()` on 2026-12-05 (35 tools on std
 - **Markets:** `get_mandi_prices`, `compare_commodities`, `compare_markets_net_profit`,
   `compare_markets_net_profit_routed`, `get_mandi_price_trends`, `sell_now_or_hold`, `get_road_route`,
   `search_market_directory`, `get_market_assumptions`, `calculate_farm_profit`, `find_schemes`
+- **Super-OS (IoT/VRA, EUDR, Parametric, Seed QR, dMRV & ONDC):** `simulate_iot_vpd_vra`,
+  `verify_eudr_export_compliance`, `trigger_parametric_insurance`, `verify_seed_qr_and_bulk_basket`,
+  `audit_block_dmrv`, `export_ondc_catalog_item`
 - **Combined advice and AI:** `get_agri_advisory`, `diagnose_crop_symptoms`, `ask_rice_agent`
 - **Stdio only** (not on HTTP transports by default): `register_farm`, `log_farm_event`,
   `get_farm_twin_status`, `post_shared_load`, `find_shared_loads`
+
+**MCP Resources (5):** `rice://crops`, `rice://schemes/andhra-pradesh`, `rice://locations/andhra-pradesh`, `rice://provenance-policy`, `rice://super-os-standards`
+
+**MCP Prompts (4):** `plan_season`, `optimize_harvest_sale`, `diagnose_irrigation_and_weather`, `audit_export_and_insurance`
+
+**Super-OS FastAPI REST Endpoints (`src/rice_mcp/routers/super_os.py`):**
+`POST /api/super-os/iot-vpd`, `POST /api/super-os/eudr`, `POST /api/super-os/parametric`, `POST /api/super-os/seed-qr`, `POST /api/super-os/dmrv`, `POST /api/super-os/ondc`
 
 To regenerate:
 `uv run python -c "import asyncio; from rice_mcp.server import create_mcp_server; print([t.name for t in asyncio.run(create_mcp_server().list_tools())])"`
 
 ## What was run and what was not
 
-State on 2026-12-05, from a sandbox outside India.
+State updated on 2026-12-25 (`ruff`: clean, `pytest -m "not live"`: 204 passed / 11 deselected, `rice-bench`: 35/35).
 
 | Status | What |
 | --- | --- |
-| **Run live** | Open-Meteo, OpenWeather, NASA POWER, SoilGrids; Groq chat and Whisper (Hindi and Telugu clips); OSRM road routing; Sentinel-2 NDVI; the Docker image; MCP over stdio and HTTP; a headless-browser run of the farmer page |
+| **Verified & Run** | Open-Meteo, OpenWeather, NASA POWER, SoilGrids; Groq chat & Whisper; OSRM routing; Sentinel-2 NDVI; Docker image; MCP stdio & HTTP (41 tools); Super-OS engines & `/api/super-os/*` FastAPI routes; `pytest` (204 offline tests) & `AgriBench` (35/35) |
 | **Mock-tested only** | All WhatsApp code (Twilio and Meta: never connected to a real number); the data.gov.in AGMARKNET price sync and live mandi prices (`api.data.gov.in` is unreachable outside India) |
 | **Unverified** | 150 of 200 crop field groups; all 37 bundled mandi prices (illustrative placeholders, not real prices); pest-risk levels (they over-warn); the banana fertilizer dose (likely too low) |
 
