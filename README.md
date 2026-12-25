@@ -250,6 +250,79 @@ rice-mcp/
 
 ---
 
+### 3. Why Choose RICE MCP vs Alternatives?
+
+| Feature | Generic Weather / Geo APIs | Standard LLM Chat Wrappers | Proprietary Agri SaaS | **RICE MCP (`agridatakit` + `rice-mcp`)** |
+| :--- | :---: | :---: | :---: | :---: |
+| **Native Model Context Protocol (`stdio` / HTTP / SSE)** | ❌ | ⚠️ Partial | ❌ | ✅ **46 Python / 52 Gateway Tools** |
+| **Zero-Hallucination Agronomic & Financial Math** | ❌ | ❌ Hallucinates | ✅ Siloed | ✅ **35/35 AgriBench + ToolEnvelope** |
+| **CIB&RC Banned-Pesticide & MRL PHI Safety Guardrails** | ❌ | ❌ Unsafe | ⚠️ Regional | ✅ **Automated Pre-Spray & Export Block** |
+| **Built-In Vector SVG, HTML & Vega-Lite Plotting** | ❌ | ❌ | ⚠️ Locked UI | ✅ **Zero-Dep `agridatakit.plotting`** |
+| **India DPI (`AgriStack`, `ONDC:AGR10`, `VM0042`, `EUDR`)** | ❌ | ❌ | ⚠️ Separate | ✅ **Unified Open Schemas** |
+| **License & Self-Hosting Freedom** | Mixed | Closed | Paid Seat / Acre | ✅ **MIT Open Source (`uv` / Docker)** |
+
+---
+
+### 4. Sample `ToolEnvelope` Outputs
+
+<details>
+<summary><strong>Click to inspect real <code>simulate_iot_vpd_vra</code> &amp; <code>verify_eudr_export_compliance</code> responses</strong></summary>
+
+```json
+{
+  "tool": "simulate_iot_vpd_vra",
+  "status": "ok",
+  "data": {
+    "crop": "Tomato",
+    "acres": 2.4,
+    "vpd_kpa": 0.66,
+    "dew_point_c": 24.15,
+    "stomatal_status": "Humid Canopy - Reduce Evening Drip Cycles",
+    "fungal_risk_score": 76,
+    "fungal_risk_level": "Critical",
+    "water_saved_pct": 32,
+    "fertilizer_saved_pct": 21,
+    "annual_input_savings_inr": 15756
+  },
+  "provenance": {
+    "source": "RICE Micro-Climate Tetens VPD & 3-Zone VRA Prescriber",
+    "data_mode": "computed_from_user_input",
+    "confidence": { "level": "high", "score": 0.9 }
+  }
+}
+```
+
+```json
+{
+  "tool": "verify_eudr_export_compliance",
+  "status": "ok",
+  "data": {
+    "dds_reference_id": "EUDR-DDS-ARAB-2026-904",
+    "polygon_valid": true,
+    "computed_hectares": 3.85,
+    "deforestation_cutoff_date": "2020-12-31",
+    "deforestation_status": "COMPLIANT_ZERO_LOSS",
+    "phi_days_remaining": 0,
+    "mrl_export_gate": "EXPORT_CLEARED",
+    "eu_traces_ready": true
+  }
+}
+```
+
+</details>
+
+---
+
+## Grounded Scientific, Climate & Regulatory Standards
+
+RICE MCP formulas and schemas anchor cleanly to primary technical frameworks:
+- **FAO-56 & FAO-33**: Reference crop evapotranspiration (`ET0`), dual crop coefficients (`Kc`), root-zone water balance, and water-stress yield sensitivity (`Ky`).
+- **ICAR & ANGRAU Agronomy**: Soil Health Card NPK & lime/gypsum amendments, DAP nitrogen credit subtraction, and CIB&RC banned chemical exclusion.
+- **Earth Observation & Weather**: ISRIC SoilGrids v2.0 (250 m), ESA Sentinel-2 L2A STAC NDVI, Open-Meteo, NASA POWER, and IMD rainy-day thresholds.
+- **Compliance & Open Commerce**: EU Deforestation Regulation (`(EU) 2023/1115`), Verra `VM0042` / India CCTS dMRV, India `AgriStack` UFSI + Digital Crop Survey, and `ONDC:AGR10` Beckn v1.2.
+
+---
+
 ## What was run and what was not
 
 State verified on **2026-12-25** (`ruff check`: clean, `pytest -m "not live"`: **208 passed / 11 deselected**, `rice-bench`: **35/35**).
