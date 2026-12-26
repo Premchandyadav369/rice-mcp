@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import argparse
+import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -1133,6 +1135,20 @@ def create_web_app() -> FastAPI:
     async def api_agribench(category: str | None = None) -> dict[str, Any]:
         report = await run_benchmark(category_filter=category)
         return report.model_dump(mode="json")
+
+    @app.get("/api/agribench/leaderboard")
+    async def api_agribench_leaderboard() -> dict[str, Any]:
+        lb_path = Path(__file__).resolve().parents[2] / "benchmarks" / "leaderboard.json"
+        if not lb_path.exists():
+            raise HTTPException(status_code=404, detail="leaderboard.json not found")
+        return json.loads(lb_path.read_text(encoding="utf-8"))
+
+    @app.get("/.well-known/mcp.json")
+    async def api_well_known_mcp() -> dict[str, Any]:
+        manifest_path = Path(__file__).resolve().parents[2] / "server.json"
+        if not manifest_path.exists():
+            raise HTTPException(status_code=404, detail="server.json not found")
+        return json.loads(manifest_path.read_text(encoding="utf-8"))
 
     # Drop-in route modules (rice_mcp/routers/*.py) and entry-point plugins. Fails loudly.
     app.state.router_plugins = include_router_plugins(app)

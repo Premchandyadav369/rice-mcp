@@ -15,6 +15,7 @@ from agridatakit.connectors.openweather import (
     fetch_spray_and_air_quality,
 )
 from agridatakit.connectors.soilgrids import classify_usda_texture, fetch_soil_profile
+from agridatakit.dpi import build_ondc_beckn_agr10_payload, verify_agristack_ufsi_consent
 from agridatakit.geo import estimate_road_distance_km, haversine_km, resolve_location
 from agridatakit.guardrails import build_verified_facts_from_tools, scan_chemical_safety
 from agridatakit.intelligence.advisory import get_agri_advisory
@@ -61,6 +62,7 @@ __all__ = [
     "analyze_soil",
     "ask_rice_agent",
     "audit_block_dmrv",
+    "build_ondc_beckn_agr10_payload",
     "build_verified_facts_from_tools",
     "calculate_farm_profit",
     "calculate_fertilizer",
@@ -98,6 +100,7 @@ __all__ = [
     "simulate_iot_vpd_vra",
     "transcribe_farmer_voice",
     "trigger_parametric_insurance",
+    "verify_agristack_ufsi_consent",
     "verify_eudr_export_compliance",
     "verify_seed_qr_and_bulk_basket",
 ]

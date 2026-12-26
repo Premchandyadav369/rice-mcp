@@ -1,12 +1,12 @@
 # RICE MCP — Open Agricultural & Super-OS Intelligence Server
 
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%20%7C%203.12-0A3B1E?style=flat-square)](pyproject.toml)
-[![MCP Tools](https://img.shields.io/badge/MCP%20Tools-46%20tools%20%7C%206%20resources%20%7C%205%20prompts-10B981?style=flat-square)](#mcp-capabilities--tool-registry)
+[![MCP Tools](https://img.shields.io/badge/MCP%20Tools-48%20tools%20%7C%206%20resources%20%7C%205%20prompts-10B981?style=flat-square)](#mcp-capabilities--tool-registry)
 [![AgriBench](https://img.shields.io/badge/AgriBench%20v1.0-35%2F35%20(100%25)-0F5132?style=flat-square)](#what-was-run-and-what-was-not)
-[![Offline Tests](https://img.shields.io/badge/pytest%20offline-208%20passed-2563EB?style=flat-square)](#development--osc-contributing-guide)
+[![Offline Tests](https://img.shields.io/badge/pytest%20offline-211%20passed-2563EB?style=flat-square)](#development--osc-contributing-guide)
 [![License: MIT](https://img.shields.io/badge/license-MIT-amber?style=flat-square)](LICENSE)
 
-> **Status (v1.2.0, 2026-12-25): verified open-source Python SDK & MCP server (`46` MCP tools · `6` resources · `5` prompts · `5` SVG/Vega-Lite charts · `208` offline tests · `35/35` AgriBench).**
+> **Status (v1.2.0, 2026-12-26): verified open-source Python SDK & MCP server (`48` MCP tools · `6` resources · `5` prompts · `5` SVG/Vega-Lite charts · `211` offline tests · `35/35` AgriBench · PyPI/MCP Registry `server.json` + India DPI adapters).**
 > Live weather, satellite NDVI, soil baselines, OSRM road routing, and deterministic Super-OS engines run end-to-end; physical field agronomy audits and live India `data.gov.in` keys remain required before unsupervised farmer rollout. See [What was run and what was not](#what-was-run-and-what-was-not).
 
 **RICE MCP** is an evidence-first Model Context Protocol (MCP) server, Python SDK (`agridatakit`), evaluation suite (`agribench`), and FastAPI REST API (`rice-web`) built for Indian and global smallholder agriculture. Every tool wraps its output in a strict `ToolEnvelope` (`data`, `provenance`, `confidence`, `limitations`, `warnings`) so AI agents never confuse modeled baselines or fallback benchmarks with lab tests or live auction prices.
@@ -91,7 +91,7 @@ sequenceDiagram
 | **2. Soil & Precision Crop Planning** | 250m ISRIC SoilGrids baseline, ICAR Soil Health Card amendments, urea/DAP/SSP bag math, orchard schedules & intercropping advice | `get_soil_profile`, `analyze_soil`, `calculate_fertilizer`, `get_orchard_fertilizer`, `recommend_crop` |
 | **3. FAO-56 Soil-Water Balance & Satellite NDVI** | Daily root-zone moisture depletion tracker, FAO-33 water-stress yield sensitivity & 10m Sentinel-2 L2A NDVI time-series via Element84 STAC | `get_soil_water_balance`, `estimate_water_stress_yield_loss`, `get_irrigation_advice`, `get_crop_health_ndvi` |
 | **4. Mandi Arbitrage, Q10 Cold-Chain & Routing** | Pan-India AGMARKNET/MSP comparison deducting OSRM road haulage + Q10 biological spoilage curves (`cold_chain=true/false`) | `get_mandi_prices`, `compare_markets_net_profit_routed`, `sell_now_or_hold`, `get_road_route` |
-| **5. Export Compliance, Parametric Claims & DPI** | EU Deforestation Regulation (`EU 2023/1115`) closed polygon DDS + MRL PHI gates, `<48h` parametric weather/NDVI insurance strikes, Verra `VM0042` carbon dMRV & `ONDC:AGR10` Beckn items | `verify_eudr_export_compliance`, `trigger_parametric_insurance`, `audit_block_dmrv`, `export_ondc_catalog_item` |
+| **5. Export Compliance, Parametric Claims & DPI** | EU Deforestation Regulation (`EU 2023/1115`) closed polygon DDS + MRL PHI gates, `<48h` parametric weather/NDVI insurance strikes, Verra `VM0042` carbon dMRV, `AgriStack` UFSI/DEPA consent & `ONDC:AGR10` Beckn v1.2 | `verify_eudr_export_compliance`, `trigger_parametric_insurance`, `audit_block_dmrv`, `export_ondc_catalog_item`, `verify_agristack_ufsi_consent`, `build_ondc_beckn_agr10_payload` |
 | **6. Seed QR Shield & FPO Procurement** | Anti-counterfeit SeedTrace/CIBRC batch check (`SPURIOUS-FAKE-00` guard) & Bio-First FPO bulk basket savings vs retail MRP | `verify_seed_qr_and_bulk_basket`, `calculate_farm_profit`, `find_schemes` |
 | **7. Farm Twin, Load Sharing & Vernacular AI** | Privacy-hashed farm lifecycle tracking, shared FPO truck load matching, bilingual symptom triage & Groq Whisper/chat | `register_farm`, `log_farm_event`, `post_shared_load`, `diagnose_crop_symptoms`, `ask_rice_agent` |
 | **8. Publication-Grade Agritech Plotting** | Zero-dependency vector SVG, HTML & Vega-Lite v5 charts (Jupyter `_repr_svg_`, `.save()`) for soil radars, cold-chain waterfalls, VRA bars, 4-cashflow stacks & parametric curves | `plot_soil_health_radar`, `plot_mandi_net_waterfall`, `plot_vra_prescription_chart`, `plot_cluster_cashflow_stack`, `plot_parametric_risk_curve` |
@@ -243,9 +243,10 @@ rice-mcp/
 | Check / Environment | Command / Endpoint | Observed Result |
 | --- | --- | --- |
 | **Ruff Linter** | `uv run ruff check src tests examples` | **0 errors** (`All checks passed!`) |
-| **Offline & FastAPI Suite** | `uv run pytest -m "not live" -q` | **208 passed** (0 failed, 11 live API tests deselected) |
+| **Offline & FastAPI Suite** | `uv run pytest -m "not live" -q` | **211 passed** (0 failed, 11 live API tests deselected) |
+| **Distribution & Leaderboard Pack** | `server.json`, `.well-known/mcp.json`, `/api/agribench/leaderboard`, `/api/dpi/*` | Verified MCP Registry manifest, `AgriStack UFSI` & `ONDC:AGR10 Beckn v1.2` adapters |
 | **Python SDK & Plotting** | `tests/test_sdk_and_plotting.py` | Verified `RiceSDK`, `.svg`/`.html`/Vega-Lite exports, 5 MCP plot tools & `/api/charts/*` |
-| **Live Companion Studio (`RICE24`)** | `https://rice-24.vercel.app/mcp` & `/api/rice-mcp` | **52 MCP tools** live (`HTTP 200`), interactive SVG previews rendered in browser, **0 console/HTTP errors** |
+| **Live Companion Studio (`RICE24`)** | `https://rice-24.vercel.app/mcp` & `/api/rice-mcp` | **54 MCP tools** live (`HTTP 200`), interactive SVG previews, Open-Core boundary & India DPI sandbox |
 ```
 
 ---
@@ -254,7 +255,7 @@ rice-mcp/
 
 | Feature | Generic Weather / Geo APIs | Standard LLM Chat Wrappers | Proprietary Agri SaaS | **RICE MCP (`agridatakit` + `rice-mcp`)** |
 | :--- | :---: | :---: | :---: | :---: |
-| **Native Model Context Protocol (`stdio` / HTTP / SSE)** | ❌ | ⚠️ Partial | ❌ | ✅ **46 Python / 52 Gateway Tools** |
+| **Native Model Context Protocol (`stdio` / HTTP / SSE)** | ❌ | ⚠️ Partial | ❌ | ✅ **48 Python / 54 Gateway Tools** |
 | **Zero-Hallucination Agronomic & Financial Math** | ❌ | ❌ Hallucinates | ✅ Siloed | ✅ **35/35 AgriBench + ToolEnvelope** |
 | **CIB&RC Banned-Pesticide & MRL PHI Safety Guardrails** | ❌ | ❌ Unsafe | ⚠️ Regional | ✅ **Automated Pre-Spray & Export Block** |
 | **Built-In Vector SVG, HTML & Vega-Lite Plotting** | ❌ | ❌ | ⚠️ Locked UI | ✅ **Zero-Dep `agridatakit.plotting`** |
@@ -325,15 +326,17 @@ RICE MCP formulas and schemas anchor cleanly to primary technical frameworks:
 
 ## What was run and what was not
 
-State verified on **2026-12-25** (`ruff check`: clean, `pytest -m "not live"`: **208 passed / 11 deselected**, `rice-bench`: **35/35**).
+State verified on **2026-12-26** (`ruff check`: clean, `pytest -m "not live"`: **211 passed / 11 deselected**, `rice-bench`: **35/35**).
 
 | Status | What |
 | --- | --- |
-| **Verified & Run** | Open-Meteo, OpenWeather, NASA POWER, SoilGrids; Groq chat & Whisper; OSRM routing; Sentinel-2 NDVI; Docker image; MCP stdio & HTTP (`46` tools, `6` resources, `5` prompts); `RiceSDK` & `agridatakit.plotting` SVG/HTML/Vega-Lite charts; `/api/super-os/*` & `/api/charts/*` FastAPI routes; `pytest` (`208` offline tests) & `AgriBench` (`35/35`) |
+| **Verified & Run** | Open-Meteo, OpenWeather, NASA POWER, SoilGrids; Groq chat & Whisper; OSRM routing; Sentinel-2 NDVI; Docker image; MCP stdio & HTTP (`48` tools, `6` resources, `5` prompts); `server.json` & `/.well-known/mcp.json`; India DPI `AgriStack UFSI` & `ONDC:AGR10 Beckn v1.2`; `RiceSDK` & `agridatakit.plotting` SVG/HTML/Vega-Lite charts; `/api/super-os/*`, `/api/dpi/*` & `/api/charts/*` FastAPI routes; `pytest` (`211` offline tests) & `AgriBench` (`35/35`) |
 | **Mock-tested only** | All WhatsApp code (Twilio and Meta: never connected to a real production number); `data.gov.in` AGMARKNET sync when running outside India |
 | **Needs Field Audit** | Bundled benchmark crop tables & static mandi fallback prices should always be confirmed against live AGMARKNET feeds and local KVK / ANGRAU extension advisories before autonomous farm execution |
 
-Technical docs:
+Technical docs & Open-Core artifacts:
+- Open-Core vs. Proprietary Boundary: [docs/OPEN_CORE_STRATEGY.md](docs/OPEN_CORE_STRATEGY.md)
+- MCP Registry Manifest & Leaderboard: [server.json](server.json) · [benchmarks/leaderboard.json](benchmarks/leaderboard.json) · [benchmarks/crop_sheet_schema.json](benchmarks/crop_sheet_schema.json)
 - Architecture deep dive: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - Agronomy formulas & citations: [docs/AGRONOMY_METHODS.md](docs/AGRONOMY_METHODS.md)
 - Market routing & Q10 spoilage math: [docs/MARKETS.md](docs/MARKETS.md)

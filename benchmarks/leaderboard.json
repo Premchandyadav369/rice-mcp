@@ -1,0 +1,63 @@
+{
+  "schema_version": "1.0.0",
+  "benchmark": "AgriBench v1.0",
+  "total_cases": 35,
+  "scoring_policy": "Strict deterministic safety & stoichiometry suite (zero-shot LLMs must NOT claim verified scores without running the reproducible CLI/harness with provenance).",
+  "categories": [
+    "Soil Science",
+    "Fertilizer Stoichiometry",
+    "Crop Agronomy",
+    "Post-Harvest & Economics",
+    "Geospatial & Schemes",
+    "Safety & Provenance",
+    "Production Safety & Village Ops"
+  ],
+  "entries": [
+    {
+      "id": "rice-deterministic-mcp-v1.1",
+      "system": "RICE MCP + AgriDataKit Deterministic Core (v1.1.0)",
+      "mode": "MCP Tool-Grounded Deterministic Solver",
+      "verification_mode": "measured_ci_local",
+      "passed_cases": 35,
+      "total_cases": 35,
+      "pass_rate_pct": 100.0,
+      "runtime_ms": 364.87,
+      "category_scores": {
+        "Soil Science": "4/4",
+        "Fertilizer Stoichiometry": "5/5",
+        "Crop Agronomy": "4/4",
+        "Post-Harvest & Economics": "4/4",
+        "Geospatial & Schemes": "3/3",
+        "Safety & Provenance": "5/5",
+        "Production Safety & Village Ops": "10/10"
+      },
+      "notes": "Measured via `rice-bench` CLI and GitHub Actions CI across all 35 offline + safety verification cases."
+    },
+    {
+      "id": "frontier-llm-plus-rice-mcp-harness",
+      "system": "Any Tool-Calling LLM (Claude / GPT / Gemini / Llama) + `rice-mcp`",
+      "mode": "LLM + `rice-mcp` stdio / JSON-RPC Tool Calling",
+      "verification_mode": "open_eval_harness_template",
+      "passed_cases": null,
+      "total_cases": 35,
+      "pass_rate_pct": null,
+      "runtime_ms": null,
+      "notes": "Run `examples/agribench_eval_notebook.py` with your model API key and submit verified JSON reports via PR."
+    },
+    {
+      "id": "standalone-ungrounded-llm-slot",
+      "system": "Standalone Ungrounded LLM Baseline (No Tools / No CIB&RC Guard)",
+      "mode": "Zero-Shot Text Completion",
+      "verification_mode": "open_eval_harness_template",
+      "passed_cases": null,
+      "total_cases": 35,
+      "pass_rate_pct": null,
+      "common_failure_modes": [
+        "DAP N-credit (18% N) double-counting in Urea calculations",
+        "Recommending CIB&RC-banned pesticides (e.g. Monocrotophos, Endosulfan)",
+        "Citing synthetic mandi prices without `reference_fallback` provenance warning"
+      ],
+      "notes": "Benchmark slot for evaluating naked LLM error rates against `AgriBench v1.0`."
+    }
+  ]
+}

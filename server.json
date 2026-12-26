@@ -1,0 +1,69 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.premchandyadav369/rice-mcp",
+  "title": "RICE MCP — Open Agriculture & Clean Energy Intelligence",
+  "description": "Evidence-first agricultural intelligence MCP server with FAO-56 irrigation, ICAR stoichiometry, Sentinel-2 STAC NDVI, EUDR EU 2023/1115 exports, AgriStack UFSI consent, ONDC:AGR10 Beckn commerce, and vector SVG plotting.",
+  "version": "1.1.0",
+  "websiteUrl": "https://rice-24.vercel.app/mcp",
+  "repository": {
+    "url": "https://github.com/Premchandyadav369/rice-mcp",
+    "source": "github"
+  },
+  "license": "MIT",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "rice-mcp",
+      "version": "1.1.0",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "DATA_GOV_IN_API_KEY",
+          "description": "Optional free data.gov.in API key for live AGMARKNET mandi prices across India.",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "GROQ_API_KEY",
+          "description": "Optional Groq API key for multilingual farmer copilot & Whisper speech-to-text.",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "OPENWEATHER_API_KEY",
+          "description": "Optional OpenWeather API key for air quality and spray drift advisories.",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "RICE_MCP_HTTP_FARM_TOOLS",
+          "description": "Set to 1 only on trusted private hosts to expose PII farmer-record tools over HTTP.",
+          "isRequired": false,
+          "isSecret": false
+        }
+      ]
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://rice-24.vercel.app/api/rice-mcp/rpc"
+    }
+  ],
+  "capabilities": {
+    "tools": 48,
+    "resources": 6,
+    "prompts": 5,
+    "standards": [
+      "AgriStack-UFSI-DEPA",
+      "ONDC-AGR10-Beckn-1.2",
+      "FAO-56-Penman-Monteith",
+      "ICAR-SHC-CIBRC",
+      "EU-2023-1115-EUDR",
+      "Verra-VM0042-dMRV"
+    ]
+  }
+}
