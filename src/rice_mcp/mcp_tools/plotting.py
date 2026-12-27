@@ -11,6 +11,7 @@ from agridatakit.plotting import (
     plot_cluster_cashflow_stack,
     plot_mandi_net_waterfall,
     plot_parametric_risk_curve,
+    plot_qubo_ising_energy_landscape,
     plot_soil_health_radar,
     plot_vra_prescription_chart,
 )
@@ -140,3 +141,22 @@ def register(mcp: FastMCP) -> None:
             return _chart_envelope("plot_parametric_risk_curve", chart, "RICE Parametric Actuarial Strike Plotter", f"{acres} ac")
         except Exception as exc:
             return error_envelope("plot_parametric_risk_curve", exc)
+
+    @mcp.tool(name="plot_qubo_ising_energy_landscape")
+    def plot_qubo_ising_energy_landscape_tool(
+        problem_type: str = "crop_antiglut_qubo",
+        scale_acres: float = 30.0,
+        lambda_glut_penalty: float = 1.4,
+        annealing_sweeps: int = 180,
+    ) -> dict[str, Any]:
+        """Render the 12-Qubit Quantum QUBO / Ising Energy Landscape SVG + calibrated Heron r2 circuit."""
+        try:
+            chart = plot_qubo_ising_energy_landscape(
+                problem_type=problem_type,
+                scale_acres=scale_acres,
+                lambda_glut_penalty=lambda_glut_penalty,
+                annealing_sweeps=annealing_sweeps,
+            )
+            return _chart_envelope("plot_qubo_ising_energy_landscape", chart, "RICE Quantum Ising Plotter", f"{scale_acres} ac")
+        except Exception as exc:
+            return error_envelope("plot_qubo_ising_energy_landscape", exc)

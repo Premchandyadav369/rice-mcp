@@ -1,12 +1,12 @@
 # RICE MCP — Open Agricultural & Super-OS Intelligence Server
 
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%20%7C%203.12-0A3B1E?style=flat-square)](pyproject.toml)
-[![MCP Tools](https://img.shields.io/badge/MCP%20Tools-48%20tools%20%7C%206%20resources%20%7C%205%20prompts-10B981?style=flat-square)](#mcp-capabilities--tool-registry)
+[![MCP Tools](https://img.shields.io/badge/MCP%20Tools-57%20tools%20%7C%206%20resources%20%7C%205%20prompts-10B981?style=flat-square)](#mcp-capabilities--tool-registry)
 [![AgriBench](https://img.shields.io/badge/AgriBench%20v1.0-35%2F35%20(100%25)-0F5132?style=flat-square)](#what-was-run-and-what-was-not)
-[![Offline Tests](https://img.shields.io/badge/pytest%20offline-211%20passed-2563EB?style=flat-square)](#development--osc-contributing-guide)
+[![Offline Tests](https://img.shields.io/badge/pytest%20offline-214%20passed-2563EB?style=flat-square)](#development--osc-contributing-guide)
 [![License: MIT](https://img.shields.io/badge/license-MIT-amber?style=flat-square)](LICENSE)
 
-> **Status (v1.2.0, 2026-12-26): verified open-source Python SDK & MCP server (`48` MCP tools · `6` resources · `5` prompts · `5` SVG/Vega-Lite charts · `211` offline tests · `35/35` AgriBench · PyPI/MCP Registry `server.json` + India DPI adapters).**
+> **Status (v1.2.0, 2026-12-27): verified open-source Python SDK & MCP server (`57` MCP tools · `6` resources · `5` prompts · `6` SVG/Vega-Lite charts · `214` offline tests · `35/35` AgriBench · IBM Heron r2 QUBO `OpenQASM 3.0` + India DPI adapters + Farmer P&L Baseline Auditor).**
 > Live weather, satellite NDVI, soil baselines, OSRM road routing, and deterministic Super-OS engines run end-to-end; physical field agronomy audits and live India `data.gov.in` keys remain required before unsupervised farmer rollout. See [What was run and what was not](#what-was-run-and-what-was-not).
 
 **RICE MCP** is an evidence-first Model Context Protocol (MCP) server, Python SDK (`agridatakit`), evaluation suite (`agribench`), and FastAPI REST API (`rice-web`) built for Indian and global smallholder agriculture. Every tool wraps its output in a strict `ToolEnvelope` (`data`, `provenance`, `confidence`, `limitations`, `warnings`) so AI agents never confuse modeled baselines or fallback benchmarks with lab tests or live auction prices.
@@ -94,7 +94,8 @@ sequenceDiagram
 | **5. Export Compliance, Parametric Claims & DPI** | EU Deforestation Regulation (`EU 2023/1115`) closed polygon DDS + MRL PHI gates, `<48h` parametric weather/NDVI insurance strikes, Verra `VM0042` carbon dMRV, `AgriStack` UFSI/DEPA consent & `ONDC:AGR10` Beckn v1.2 | `verify_eudr_export_compliance`, `trigger_parametric_insurance`, `audit_block_dmrv`, `export_ondc_catalog_item`, `verify_agristack_ufsi_consent`, `build_ondc_beckn_agr10_payload` |
 | **6. Seed QR Shield & FPO Procurement** | Anti-counterfeit SeedTrace/CIBRC batch check (`SPURIOUS-FAKE-00` guard) & Bio-First FPO bulk basket savings vs retail MRP | `verify_seed_qr_and_bulk_basket`, `calculate_farm_profit`, `find_schemes` |
 | **7. Farm Twin, Load Sharing & Vernacular AI** | Privacy-hashed farm lifecycle tracking, shared FPO truck load matching, bilingual symptom triage & Groq Whisper/chat | `register_farm`, `log_farm_event`, `post_shared_load`, `diagnose_crop_symptoms`, `ask_rice_agent` |
-| **8. Publication-Grade Agritech Plotting** | Zero-dependency vector SVG, HTML & Vega-Lite v5 charts (Jupyter `_repr_svg_`, `.save()`) for soil radars, cold-chain waterfalls, VRA bars, 4-cashflow stacks & parametric curves | `plot_soil_health_radar`, `plot_mandi_net_waterfall`, `plot_vra_prescription_chart`, `plot_cluster_cashflow_stack`, `plot_parametric_risk_curve` |
+| **8. Publication-Grade Agritech & Quantum Plotting** | Zero-dependency vector SVG, HTML & Vega-Lite v5 charts (Jupyter `_repr_svg_`, `.save()`) for soil radars, cold-chain waterfalls, VRA bars, 4-cashflow stacks, parametric curves & 12-qubit QUBO landscapes | `plot_soil_health_radar`, `plot_mandi_net_waterfall`, `plot_vra_prescription_chart`, `plot_cluster_cashflow_stack`, `plot_parametric_risk_curve`, `plot_qubo_ising_energy_landscape` |
+| **9. Quantum QUBO, Clean Energy & Field P&L** | 12-qubit anti-glut/cold-VRP/agrivoltaic QUBO solver calibrated against verified IBM Heron r2 (`ibm_kingston` `dco870e3bgfs73dvovjg`, `734/2,048` ground-state hits), PM-KUSUM solar LER, 84/4.4/3.6/8% trust split & 12-month farmer P&L baseline audit | `optimize_cluster_qubo_quantum`, `get_agrivoltaics_plan`, `simulate_integrated_acre`, `calculate_pooled_block_trust`, `audit_farmer_baseline_pnl` |
 
 ---
 

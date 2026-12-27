@@ -10,6 +10,7 @@ from agridatakit.plotting import (
     plot_cluster_cashflow_stack,
     plot_mandi_net_waterfall,
     plot_parametric_risk_curve,
+    plot_qubo_ising_energy_landscape,
     plot_soil_health_radar,
     plot_vra_prescription_chart,
 )
@@ -87,4 +88,19 @@ def chart_parametric(
     fmt: str = Query(default="svg", pattern="^(svg|json|html)$"),
 ) -> Response:
     chart = plot_parametric_risk_curve(trigger_id=trigger_id, acres=acres)
+    return _chart_response(chart, fmt)
+
+
+@router.get("/qubo")
+def chart_qubo(
+    problem_type: str = "crop_antiglut_qubo",
+    scale_acres: float = 30.0,
+    lambda_glut_penalty: float = 1.4,
+    fmt: str = Query(default="svg", pattern="^(svg|json|html)$"),
+) -> Response:
+    chart = plot_qubo_ising_energy_landscape(
+        problem_type=problem_type,
+        scale_acres=scale_acres,
+        lambda_glut_penalty=lambda_glut_penalty,
+    )
     return _chart_response(chart, fmt)

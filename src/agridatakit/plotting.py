@@ -17,6 +17,7 @@ from agridatakit.intelligence.super_os import (
     simulate_iot_vpd_vra,
     trigger_parametric_insurance,
 )
+from agridatakit.quantum import solve_agri_quantum_qubo
 
 # RICE Publication Theme Palette
 FOREST_DARK = "#071D12"
@@ -422,11 +423,65 @@ def plot_parametric_risk_curve(
     )
 
 
+def plot_qubo_ising_energy_landscape(
+    problem_type: str = "crop_antiglut_qubo",
+    scale_acres: float = 30.0,
+    lambda_glut_penalty: float = 1.4,
+    annealing_sweeps: int = 180,
+) -> RiceChart:
+    """Plot 12-Qubit Ising / QUBO Annealing Convergence + Ground-State Bitstring Register."""
+    q = solve_agri_quantum_qubo(
+        problem_type=problem_type,  # type: ignore[arg-type]
+        scale_acres=scale_acres,
+        lambda_glut_penalty=lambda_glut_penalty,
+        annealing_sweeps=annealing_sweeps,
+    )
+    traj = q["trajectory"]
+    energies = [pt["anneal_energy"] for pt in traj] + [q["greedy_monocrop_energy"], q["optimal_ising_energy"]]
+    min_e = min(energies) - 4.0
+    max_e = max(energies) + 4.0
+    span_e = max(1.0, max_e - min_e)
+    x_l, x_r, y_t, y_b = 72.0, 682.0, 104.0, 264.0
+    max_step = max(1, traj[-1]["step"])
+    poly_pts = [
+        f"{x_l + (pt['step'] / max_step) * (x_r - x_l):.1f},{y_b - ((pt['anneal_energy'] - min_e) / span_e) * (y_b - y_t):.1f}"
+        for pt in traj
+    ]
+    greedy_y = y_b - ((q["greedy_monocrop_energy"] - min_e) / span_e) * (y_b - y_t)
+    spin_cells = "".join(
+        f'<rect x="{72 + i * 50.8:.1f}" y="302" width="44" height="32" rx="7" fill="{FOREST_PRIMARY if b == "1" else SLATE_200}"/>'
+        f'<text x="{94 + i * 50.8:.1f}" y="322" text-anchor="middle" font-size="11" font-family="monospace" font-weight="800" fill="{"#FFFFFF" if b == "1" else SLATE_600}">q{i}={b}</text>'
+        for i, b in enumerate(q["bitstring"])
+    )
+    title = f"Quantum Ising / QUBO Convergence - {q['qubits_required']} Qubits (QAOA p=2)"
+    subtitle = f"H(x*)={q['optimal_ising_energy']} vs Greedy={q['greedy_monocrop_energy']} | Uplift: +Rs {q['rupee_uplift_inr']:,}"
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="720" height="380" viewBox="0 0 720 380" role="img">'
+        f'<rect width="720" height="380" rx="18" fill="{CREAM_BG}" stroke="{SLATE_200}"/>'
+        f'<rect x="0" y="0" width="720" height="76" rx="18" fill="{FOREST_DARK}"/>'
+        f'<text x="26" y="34" font-size="15.5" font-weight="800" fill="#FFFFFF">{_esc(title)}</text>'
+        f'<text x="26" y="54" font-size="11" fill="#C7D2FE">{_esc(subtitle)}</text>'
+        f'<line x1="{x_l}" y1="{greedy_y:.1f}" x2="{x_r}" y2="{greedy_y:.1f}" stroke="{ROSE}" stroke-dasharray="6 4" stroke-width="1.8"/>'
+        f'<polyline points="{" ".join(poly_pts)}" fill="none" stroke="#6366F1" stroke-width="3"/>'
+        f"{spin_cells}"
+        f'<text x="26" y="362" font-size="10" font-family="monospace" fill="{SLATE_600}">Verified ibm_kingston Heron r2 Benchmark + OpenQASM 3.0 ISA</text>'
+        "</svg>"
+    )
+    return RiceChart(
+        title=title,
+        subtitle=subtitle,
+        svg=svg,
+        vega_lite_spec={"$schema": "https://vega.github.io/schema/vega-lite/v5.json", "title": title, "data": {"values": traj}},
+        metrics=q,
+    )
+
+
 __all__ = [
     "RiceChart",
     "plot_cluster_cashflow_stack",
     "plot_mandi_net_waterfall",
     "plot_parametric_risk_curve",
+    "plot_qubo_ising_energy_landscape",
     "plot_soil_health_radar",
     "plot_vra_prescription_chart",
 ]

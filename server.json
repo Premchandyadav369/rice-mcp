@@ -3,7 +3,7 @@
   "name": "io.github.premchandyadav369/rice-mcp",
   "title": "RICE MCP — Open Agriculture & Clean Energy Intelligence",
   "description": "Evidence-first agricultural intelligence MCP server with FAO-56 irrigation, ICAR stoichiometry, Sentinel-2 STAC NDVI, EUDR EU 2023/1115 exports, AgriStack UFSI consent, ONDC:AGR10 Beckn commerce, and vector SVG plotting.",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "websiteUrl": "https://rice-24.vercel.app/mcp",
   "repository": {
     "url": "https://github.com/Premchandyadav369/rice-mcp",
@@ -14,7 +14,7 @@
     {
       "registryType": "pypi",
       "identifier": "rice-mcp",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"
@@ -54,7 +54,7 @@
     }
   ],
   "capabilities": {
-    "tools": 48,
+    "tools": 57,
     "resources": 6,
     "prompts": 5,
     "standards": [
@@ -63,7 +63,8 @@
       "FAO-56-Penman-Monteith",
       "ICAR-SHC-CIBRC",
       "EU-2023-1115-EUDR",
-      "Verra-VM0042-dMRV"
+      "Verra-VM0042-dMRV",
+      "IBM-Heron-r2-QUBO-OpenQASM3"
     ]
   }
 }
