@@ -35,6 +35,9 @@ async def test_mcp_server_registers_all_tools_resources_prompts():
         "register_farm",
         "log_farm_event",
         "get_farm_twin_status",
+        "export_ogc_geojson_eudr",
+        "generate_isobus_vra_prescription",
+        "get_fao_global_crop_benchmark",
     }
     assert expected_tools.issubset(tool_names)
     assert len(tool_names) >= 20
