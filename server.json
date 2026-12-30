@@ -54,7 +54,7 @@
     }
   ],
   "capabilities": {
-    "tools": 60,
+    "tools": 64,
     "resources": 6,
     "prompts": 6,
     "standards": [
@@ -62,6 +62,7 @@
       "ISO-11783-ISOBUS-VRA",
       "FAO-56-Penman-Monteith",
       "FAO-33-Water-Yield",
+      "AP-RTGS-AWARE-RWSOne-PGRS",
       "AgriStack-UFSI-DEPA",
       "ONDC-AGR10-Beckn-1.2",
       "ICAR-SHC-CIBRC",

@@ -38,6 +38,10 @@ async def test_mcp_server_registers_all_tools_resources_prompts():
         "export_ogc_geojson_eudr",
         "generate_isobus_vra_prescription",
         "get_fao_global_crop_benchmark",
+        "get_ap_mandal_aware_microclimate",
+        "get_ap_groundwater_and_rws_quality",
+        "get_ap_pgrs_secretariat_signals",
+        "run_ap_clean_room_job",
     }
     assert expected_tools.issubset(tool_names)
     assert len(tool_names) >= 20
